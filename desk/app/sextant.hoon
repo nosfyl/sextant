@@ -661,7 +661,10 @@
     %-  give
     :-  [200 ~[['content-type' 'font/woff2'] ['cache-control' 'max-age=604800']]]
     `.^(octs %cx (bp q.byk.bowl /web/fonts/[i.t.site]/woff2))
-  ::  widgets for %vantage (see /vantage/json)
+  ::  search, actions and widgets for %vantage (see /vantage/json)
+  ::
+      [%actions ~]
+    (give (respond 'text/javascript' (file /web/actions/js)))
   ::
       [%widgets ?(%radar %watchlist %galaxies %azimuth) ~]
     (give (respond 'text/html' (file /web/widgets/[i.t.site]/html)))

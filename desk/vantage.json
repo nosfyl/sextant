@@ -1,4 +1,5 @@
 {
+  "actions": "/apps/sextant/actions",
   "widgets": [
     { "id": "radar", "title": "Radar", "url": "/apps/sextant/widgets/radar", "width": 260, "height": 260 },
     { "id": "watchlist", "title": "Watchlist", "url": "/apps/sextant/widgets/watchlist", "width": 260, "height": 120 },

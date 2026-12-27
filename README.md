@@ -98,7 +98,7 @@ Click **◎** next to any address, or search for an `0x…` address, to see ever
 
 ### In Vantage
 
-In a [%vantage](https://github.com/nosfyl/vantage) window, Sextant wears your theme: accent, light or dark, and corners, changing as you change them. It also adds four widgets to the **Add widget** menu:
+In a [%vantage](https://github.com/nosfyl/vantage) window, Sextant wears your theme: accent, light or dark, and corners, changing as you change them. Ships show up in its launcher, by their whole name or a part of one you know, and `watch ~ship` watches one. It also adds four widgets to the **Add widget** menu:
 
 - **Radar:** your pals and watched ships on rings around you (galaxies inside, then stars, planets, moons), lit up as the sweep passes. Watched ships are circled.
 - **Watchlist:** watched ships, silent ones first. Click one to check it now, click its sigil to open it, or type a name to watch another.
