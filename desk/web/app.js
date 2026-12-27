@@ -848,6 +848,7 @@ sideState();
 
 // ---------------------------------------------------------------- sigils
 
+// a sigil's inner lines are drawn in the colour behind it, so it has to be told that colour
 const sigilOK = (p) => typeof window.urbitSigil === 'function' && [1, 2, 4].includes(p.replace(/[~-]/g, '').length / 3);
 function sigilSvg(p, size, fg, bg) {
   if (!sigilOK(p)) return null;
@@ -857,14 +858,14 @@ const sigilImgs = new Map();
 function sigilImage(p, fg) {
   const key = p + fg;
   if (sigilImgs.has(key)) { const im = sigilImgs.get(key); return im.complete && im.naturalWidth ? im : null; }
-  const svg = sigilSvg(p, 128, fg, 'transparent');
+  const svg = sigilSvg(p, 40, fg, P.bg);
   const im = new Image();
-  if (svg) { im.onload = () => { sky.dirty = true; kick(); }; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace('viewbox', 'viewBox')); }
+  if (svg) { im.onload = () => { sky.dirty = true; kick(); }; im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace('viewbox', 'viewBox').replace('width="40"', 'width="160"').replace('height="40"', 'height="160"')); }
   sigilImgs.set(key, im);
   return null;
 }
 function sigilBox(n, size = 48) {
-  const svg = sigilSvg(n.ship, size, 'currentColor', 'transparent');
+  const svg = sigilSvg(n.ship, size, 'currentColor', 'var(--bg)');
   return svg ? `<div class="sigil ${cls(n)}" aria-hidden="true">${svg}</div>` : '';
 }
 
