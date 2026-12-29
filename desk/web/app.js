@@ -1020,9 +1020,9 @@ function appCard(a, withShip = false, rank = 0) {
   const pop = a.n ? `<span class="pop" title="${a.n} install${a.n === 1 ? '' : 's'} heard of from pals and their pals${a.mine ? ', including yours' : ''}${a.t >= 0.05 ? ` · trending ${a.t.toFixed(1)}` : ''}">${a.n} nearby</span>` : '';
   const via = a.heard ? '<span class="muted" title="known only through pals, not through a publisher you follow"> · via pals</span>' : '';
   const key = esc((a.ship || '') + '/' + a.desk);
-  return `<div class="app" data-key="${key}">${rank ? `<span class="rank">${rank}</span>` : ''}${icon}<div class="appbody"><div class="apptitle"><b class="appmore" role="button" tabindex="0" title="details">${esc(a.title || a.desk)}</b><span class="muted">%${esc(a.desk)} · ${esc(a.version)}${by}${via}</span></div>
+  return `<div class="app" data-key="${key}">${rank ? `<span class="rank">${rank}</span>` : ''}${icon}<div class="appbody"><div class="apptitle"><b class="appmore" role="button" tabindex="0" title="details">${esc(a.title || a.desk)}</b><span class="muted">%${esc(a.desk)} · ${esc(a.version)}${by}${via}</span>${pop}</div>
     ${a.info ? `<div class="appinfo">${esc(a.info)}</div>` : ''}</div>
-    <div class="appside">${pop}${a.installed ? installedBtns(a) : `<button class="appinstall" data-ship="${esc(a.ship || '')}" data-desk="${esc(a.desk)}" data-title="${esc(a.title || a.desk)}">Install</button>`}</div></div>`;
+    <div class="appside">${a.installed ? installedBtns(a) : `<button class="appinstall" data-ship="${esc(a.ship || '')}" data-desk="${esc(a.desk)}" data-title="${esc(a.title || a.desk)}">Install</button>`}</div></div>`;
 }
 // an installed app: launch it inside sextant, or uninstall it
 const SELF = 'sextant';
