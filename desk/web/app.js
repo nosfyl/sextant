@@ -975,7 +975,10 @@ function renderPanel(d, node = null) {
 // app search does); its desks then arrive one docket at a time.
 
 const okUrl = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
-const okHex = (c) => (/^[0-9a-f]{6}$/i.test(c || '') ? '#' + c : 'var(--line)');
+const okHex = (c) => (/^[0-9a-f]{1,6}$/i.test(c || '') ? '#' + c.padStart(6, '0') : 'var(--line)');
+// an app's picture: on the web, embedded in its listing, or (only once it's
+// installed) a path on our own ship
+const appPic = (a) => { const u = a.image || ''; return okUrl(u) || /^data:image\//i.test(u) || (a.installed && /^\/(?![/\\])/.test(u)) ? u : null; };
 let appsPoll = null;
 async function loadApps(ship, until = 0) {
   clearTimeout(appsPoll);
@@ -1013,9 +1016,9 @@ async function loadApps(ship, until = 0) {
 
 // one app card; .withShip adds the publisher (for the network-wide list)
 function appCard(a, withShip = false, rank = 0) {
-  const icon = okUrl(a.image)
+  const icon = appPic(a)
     ? `<img src="${esc(a.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="background:${okHex(a.color)}">`
-    : `<span class="appicon" style="background:${okHex(a.color)}">${esc((a.title || a.desk).slice(0, 1).toUpperCase())}</span>`;
+    : `<span class="appicon" style="background:${okHex(a.color)}"></span>`;
   const by = withShip ? ` · <a href="#/${esc(a.ship)}" title="show ${esc(a.ship)} on the map">${esc(a.ship)}</a>` : '';
   const pop = a.n ? `<span class="pop" title="${a.n} install${a.n === 1 ? '' : 's'} heard of from pals and their pals${a.mine ? ', including yours' : ''}${a.t >= 0.05 ? ` · trending ${a.t.toFixed(1)}` : ''}">${a.n} nearby</span>` : '';
   const via = a.heard ? '<span class="muted" title="known only through pals, not through a publisher you follow"> · via pals</span>' : '';
@@ -1091,7 +1094,6 @@ function wireApps(el, ship) {
   el.querySelectorAll('.app img').forEach((im) => (im.onerror = () => {
     const t = document.createElement('span');
     t.className = 'appicon'; t.style.background = im.style.background;
-    t.textContent = (im.closest('.app').querySelector('.apptitle b')?.textContent || '?').slice(0, 1).toUpperCase();
     im.replaceWith(t);
   }));
 }
