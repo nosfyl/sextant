@@ -22,7 +22,7 @@
 ::    talked to (or our own, via jael).
 ::
 /-  vitals, docket
-/+  default-agent, dbug, server, gossip
+/+  default-agent, dbug, server, gossip, fresh
 |%
 +$  versioned-state  $%(state-0 state-1 state-2 state-3 state-4 state-5 state-6 state-7 state-8)
 +$  state-0  [%0 public=?]
@@ -465,6 +465,7 @@
         ==
       :_  this
       %+  give-simple-payload:app:server  eyre-id
+      %-  ~(send fresh bowl req)
       =/  hed  ~[['content-type' 'application/json'] ['cache-control' 'no-cache']]
       =/  n  ~(wyt by chart)
       ?:  (lth n 256)
@@ -498,9 +499,12 @@
     ::  (+want-probe limits how often each one is actually asked)
     ::
     =^  cards  probes  (send-probes:hc (weld lapsed:hc auto-targets:hc))
-    ::  announce apps we've installed or removed since last time
+    ::  announce apps we've installed or removed since last time.  asking
+    ::  kiln about every desk is slow, so only every fifth minute
     ::
-    =^  hit-cards  state  (sync-installs:hc state)
+    =^  hit-cards  state
+      ?.  =(0 (mod (div now.bowl ~m1) 5))  `state
+      (sync-installs:hc state)
     =.  cards  (weld cards hit-cards)
     ::  watched ships: every five minutes, never backed off
     ::
@@ -537,6 +541,15 @@
     ?.  &(?=(^ who) ?=([%ames %sage *] sign-arvo))  `this
     =/  p=probe  (~(gut by probes) u.who [now.bowl *@da ~ 0])
     :_  this(probes (~(put by probes) u.who p(got now.bowl, ok `&, miss 0)))
+    %+  weld
+      ::  its time can't run out any more
+      ::
+      ^-  (list card)
+      ?.  ?=([@ ~] t.t.wire)  ~
+      =/  at  (slaw %da i.t.t.wire)
+      ?~  at  ~
+      [%pass /yawn/[i.t.wire]/[i.t.t.wire] %arvo %b %rest (add u.at patience)]~
+    ^-  (list card)
     ?.  &((~(has in watch) u.who) =(`| ok.p))  ~
     (notify:hc u.who 'is answering again')
   ::  a probe's time is up: cancel it if it's still out
@@ -630,7 +643,9 @@
 ++  handle-http
   |=  [eyre-id=@ta req=inbound-request:eyre]
   ^-  (list card)
-  =/  give  (cury give-simple-payload:app:server eyre-id)
+  =/  give
+    |=  p=simple-payload:http
+    (give-simple-payload:app:server eyre-id (~(send fresh bowl req) p))
   =/  rl    (parse-request-line:server url.request.req)
   =/  site=(list @t)
     ?.  ?=([%apps %sextant *] site.rl)  ~
@@ -907,7 +922,12 @@
   |=  site=(list @t)
   ^-  (unit json)
   =,  enjs:format
-  =/  =ctx  get-ctx
+  ::  gathering every peer is only worth it for what shows them
+  ::
+  =/  =ctx
+    ?:  ?=(?([%me ~] [%events ~] [%events %recent ~] [%catalog ~] [%apps @ ~] [%desk @ ~]) site)
+      *ctx
+    get-ctx
   ?+    site  ~
   ::  /api/me: who's hosting, what's available
   ::
