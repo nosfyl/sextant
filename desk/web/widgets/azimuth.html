@@ -4,24 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Azimuth</title>
-<link rel="stylesheet" href="/apps/vantage/widget.css">
+<link rel="stylesheet" href="/apps/sextant/widgets/card?v=~V">
 <style>
-  body { padding: 8px 8px 6px; }
-  #l { max-height: 230px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; margin-top: 4px; }
-  .e { display: flex; gap: 8px; padding: 4px; cursor: pointer; border-radius: 5px; line-height: 1.35; touch-action: manipulation; }
-  .e:hover { background: rgba(var(--acc-rgb), .07); }
-  .e .k { width: 14px; text-align: center; color: var(--acc); flex: none; }
-  .e .x { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--text2); } .e b { color: var(--text); font-weight: 600; }
-  .e.new { animation: f 1.5s 3 alternate; } @keyframes f { from { background: rgba(var(--acc-rgb), .25); } }
-  #m button { height: 22px; border: 0; background: none; color: var(--dim); padding: 0 6px; } #m .on { color: var(--acc); }
-  @media (hover: none) { .e { padding: 8px 4px; } #m button { height: 36px; padding: 0 12px; } }
+  .e { display: flex; gap: 8px; padding: 4px 2px; border-radius: 5px; } .e + .e { border-top: 1px solid var(--ss-line); } a.e:hover { background: var(--ss-hover); }
+  .e .k { width: 14px; text-align: center; color: var(--acc); flex: none; } .e .x { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ss-soft); } .e b { color: var(--ss-ink); font-weight: 600; }
+  .e.new { animation: f 1.5s 3 alternate; } @keyframes f { from { background: var(--ss-hover); } }
+  #m { gap: 12px; } #m button { color: var(--ss-soft); } #m .on { color: var(--acc); font-weight: 600; }
+  @media (max-height: 100px) { #m { display: none; } }
+  @media (hover: none) { .e { padding: 8px 2px; } #m button { min-height: 32px; min-width: 32px; } }
 </style>
 </head>
 <body>
 <div class="row" id="m"><button data-m="recent">All</button><button data-m="mine" title="Your pals and watched ships">Mine</button></div>
 <div id="l"></div>
 <div id="err" class="bad"></div>
-<script src="/apps/vantage/widget.js"></script>
 <script src="/apps/sextant/widgets/common?v=~V"></script>
 <script>
   const ICO = { breach: '⟲', keys: '⚿', sponsor: '⇢', escape: '↝', owner: '⇄', layer2: '②' };
@@ -32,10 +28,10 @@
     if (m !== mode) return;
     const old = newest; newest = Math.max(0, ...es.map(e => e.at));
     $('l').replaceChildren(...(es.length ? es.map(e => {
-      const r = el('div', 'e' + (old && e.at > old ? ' new' : '')), x = el('span', 'x');
+      const r = link(e.ship, 'e' + (old && e.at > old ? ' new' : '')), x = el('span', 'x');
       x.append(el('b', '', short(e.ship)), ' ' + e.text);
       r.append(el('span', 'k', ICO[e.what] || '•'), x, el('span', 'dim', age(e.at)));
-      r.title = new Date(e.at).toLocaleString(); r.onclick = () => openShip(e.ship);
+      r.title = new Date(e.at).toLocaleString();
       return r;
     }) : [el('div', 'e dim', 'Nothing yet')]));
   });

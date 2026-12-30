@@ -4,26 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Radar</title>
-<link rel="stylesheet" href="/apps/vantage/widget.css">
+<link rel="stylesheet" href="/apps/sextant/widgets/card?v=~V">
 <style>
-  body { padding: 8px; }
-  canvas { display: block; width: 100%; max-width: 340px; aspect-ratio: 1; margin: 0 auto; touch-action: manipulation; cursor: pointer; }
-  #r { height: 16px; padding: 0 4px; white-space: nowrap; overflow: hidden; }
-  #r span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  canvas { display: block; touch-action: manipulation; }
+  #r { white-space: nowrap; overflow: hidden; } #r span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  @media (max-height: 100px) { body { flex-direction: row; align-items: center; } .fit { height: 100%; flex: 0 0 60px; } #r { flex: 1; min-width: 0; } }
 </style>
 </head>
 <body>
-<canvas id="c" role="img" aria-label="Your pals and watched ships around your own"></canvas>
+<div class="fit"><canvas id="c" role="img" aria-label="Your pals and watched ships around your own"></canvas></div>
 <div class="row" id="r"><span class="grow" id="who"></span><span id="n" class="dim"></span></div>
 <div id="err" class="bad"></div>
-<script src="/apps/vantage/widget.js"></script>
 <script src="/apps/sextant/widgets/common?v=~V"></script>
 <script>
   // you at the centre; galaxies, stars, planets, moons and comets on rings around
   // you, spaced evenly in @p order. each ship lights up as the sweep passes it
   const c = $('c'), g = c.getContext('2d'), TAU = Math.PI * 2, KINDS = ['galaxy', 'star', 'planet', 'moon', 'comet'];
   let blips = [], rings = [], R = 0, sel = null, col = {}, last = 0;
-  const colours = () => { col = { acc: css('--acc-rgb'), ok: '80,250,123', bad: '255,85,85', none: '120,140,150' }; };
+  const rgb = v => { g.fillStyle = '#888'; g.fillStyle = css(v); const m = g.fillStyle.match(/^#(..)(..)(..)$/); return m ? m.slice(1).map(x => parseInt(x, 16)).join() : '136,136,136'; };
+  const colours = () => { col = { acc: rgb('--acc'), ok: rgb('--ss-go'), bad: rgb('--ss-alert'), none: rgb('--ss-soft'), ink: rgb('--ss-ink') }; };
   function place(ships) {
     const rows = [];
     for (const k of KINDS) { // a crowded ring becomes several
@@ -52,7 +51,7 @@
       if (lit > .75) { g.fillStyle = `rgba(${k},${(lit - .75) * .9})`; g.beginPath(); g.arc(x, y, s * 2.6, 0, TAU); g.fill(); }
       g.fillStyle = `rgba(${k},${lit})`; g.beginPath(); g.arc(x, y, s, 0, TAU); g.fill();
       if (b.watched) { g.strokeStyle = `rgba(${col.acc},.7)`; g.beginPath(); g.arc(x, y, s + 3, 0, TAU); g.stroke(); }
-      if (sel && b.ship === sel.ship) { g.strokeStyle = '#fff'; g.beginPath(); g.arc(x, y, s + 5, 0, TAU); g.stroke(); }
+      if (sel && b.ship === sel.ship) { g.strokeStyle = `rgb(${col.ink})`; g.beginPath(); g.arc(x, y, s + 5, 0, TAU); g.stroke(); }
     }
     g.fillStyle = `rgb(${col.acc})`; g.beginPath(); g.arc(R, R, 3.5, 0, TAU); g.fill();
   }
@@ -63,8 +62,8 @@
   c.onpointerdown = e => { touch = e.pointerType === 'touch'; };
   c.onpointermove = e => { if (e.pointerType !== 'touch') show(near(e)); };
   c.onpointerleave = e => { if (e.pointerType !== 'touch') show(null); };
-  c.onclick = e => { const b = near(e); if (!b) return show(null); if (touch && !(sel && sel.ship === b.ship)) return show(b); openShip(b.ship); }; // touch: once for the name, again to open
-  vantage.on('theme', () => { colours(); draw(0); });
+  c.onclick = e => { const b = near(e); if (!b) return; e.preventDefault(); if (touch && !(sel && sel.ship === b.ship)) return show(b); const a = link(b.ship); document.body.append(a); a.click(); a.remove(); }; // touch: once for the name, again to open
+  new MutationObserver(() => { colours(); draw(0); }).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] }); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { colours(); draw(0); });
   colours(); draw(0); if (!calm) requestAnimationFrame(loop); else new ResizeObserver(() => draw(0)).observe(c);
   every(60, async () => {
     const [w, p] = await Promise.all([api('/watch'), api('/pals')]);

@@ -1,0 +1,17 @@
+/* cards: small pages for Vantage and Starscape, at the size the person drags them to.
+   the --ss- names are Starscape's, and Vantage fills them in with its own colours */
+:root { color-scheme: light dark; --ss-panel: #fff; --ss-ink: #1c2529; --ss-soft: #5f6d74; --ss-line: rgb(28 37 41 / .14); --ss-hover: rgb(28 37 41 / .07); --ss-go: #1b8a4a; --ss-alert: #d9431a; }
+@media (prefers-color-scheme: dark) { :root { --ss-panel: #151c20; --ss-ink: #e9eff1; --ss-soft: #94a3aa; --ss-line: rgb(233 239 241 / .15); --ss-hover: rgb(233 239 241 / .1); --ss-go: #58d68d; --ss-alert: #ff8159; } }
+:root { --acc: var(--vantage-acc, var(--ss-ink)); }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: var(--ss-panel); color: var(--ss-ink); font: 13px/1.35 var(--ss-sans, Inter, system-ui, sans-serif); cursor: pointer; }
+a { color: inherit; text-decoration: none; -webkit-tap-highlight-color: transparent; }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; touch-action: manipulation; }
+:is(a, button, input):focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+.dim { color: var(--ss-soft); } .bad { color: var(--ss-alert); }
+#l { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--ss-line) transparent; }
+.row { display: flex; align-items: baseline; gap: 8px; } .grow { flex: 1; min-width: 0; } .big { font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--acc); }
+#err:empty { display: none; }
+/* a square, as big as fits */
+.fit { flex: 1; min-height: 0; min-width: 0; display: grid; place-items: center; container-type: size; } .fit > * { width: min(100cqw, 100cqh); aspect-ratio: 1; }

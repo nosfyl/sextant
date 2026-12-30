@@ -718,6 +718,9 @@
       [%widgets ?(%radar %watchlist %galaxies %azimuth) ~]
     (give (respond 'text/html' (file /web/widgets/[i.t.site]/html)))
   ::
+      [%widgets %card ~]
+    (give (respond 'text/css' (file /web/widgets/card/css)))
+  ::
       [%widgets %common ~]
     (give (respond 'text/javascript' (file /web/widgets/common/js)))
   ::
