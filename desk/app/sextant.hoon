@@ -684,6 +684,7 @@
   =/  site=(list @t)
     ?.  ?=([%apps %sextant *] site.rl)  ~
     t.t.site.rl
+  =?  site  ?=([%$ ~] site)  ~  ::  /apps/sextant/ is the front page too (Glurff asks for it)
   =/  authed=?  authenticated.req
   =/  get=?     ?=(%'GET' method.request.req)
   ?.  |(authed public)
