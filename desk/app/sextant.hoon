@@ -24,7 +24,7 @@
 /-  vitals, docket
 /+  default-agent, dbug, server, gossip, fresh
 |%
-+$  versioned-state  $%(state-0 state-1 state-2 state-3 state-4 state-5 state-6 state-7 state-8)
++$  versioned-state  $%(state-0 state-1 state-2 state-3 state-4 state-5 state-6 state-7 state-8 state-9)
 +$  state-0  [%0 public=?]
 ::  tree: cached /api/tree body, rebuilt by a behn timer; not persisted
 ::  next: when that timer fires, so a reload can cancel it
@@ -142,6 +142,26 @@
       chart=(map @ud piece)
       todo=(list @ud)
       full=@da
+  ==
+::  lost: ships %azimuth left out of its sponsor index, and who sponsors
+::  them.  it drops a ship that's accepted again by the sponsor it already
+::  had (+sponsorship-diff in %base's lib/dice); see +find-lost
+::
++$  state-9
+  $:  %9
+      public=?
+      next=(unit @da)
+      probes=(map ship probe)
+      share=?
+      mine=(map [ship desk] [at=@da id=@uv])
+      hits=(map [ship desk] app-hits)
+      events=(list event)
+      watch=(set ship)
+      sweep=(unit @dr)
+      chart=(map @ud piece)
+      todo=(list @ud)
+      full=@da
+      lost=(map ship ship)
   ==
 ::  g: the galaxy's row; s: its stars' rows, comma-separated
 ::
@@ -292,7 +312,7 @@
     :~  [%sextant-hit |=(n=* !>(((soft hit) n)))]
     ==
 %-  agent:dbug
-=|  state-8
+=|  state-9
 =*  state  -
 ^-  agent:gall
 =<
@@ -303,7 +323,7 @@
 ::
 ++  on-init
   ^-  (quip card _this)
-  :_  this(public |, next `now.bowl, sweep `~h6, todo all-galaxies, full now.bowl)
+  :_  this(public |, next `now.bowl, sweep `~h6, todo all-galaxies, full *@da)
   :~  [%pass /eyre/connect %arvo %e %connect [~ /apps/sextant] dap.bowl]
       [%pass /tree %arvo %b %wait now.bowl]
   ==
@@ -313,7 +333,12 @@
   |=  old-vase=vase
   ^-  (quip card _this)
   =/  old  !<(versioned-state old-vase)
-  =/  new=state-8
+  =/  new=state-9
+    ?:  ?=(%9 -.old)  old
+    =;  v=state-8
+      :*  %9  public.v  next.v  probes.v  share.v  mine.v  hits.v
+          events.v  watch.v  sweep.v  chart.v  todo.v  full.v  ~
+      ==
     ?:  ?=(%8 -.old)  old
     =;  v=state-7
       :*  %8  public.v  next.v  probes.v  share.v  mine.v  hits.v
@@ -339,7 +364,7 @@
   ::  replace any pending timer with one that fires now, and go over the
   ::  whole chart again (the old one is served meanwhile)
   ::
-  :_  this(state new(next `now.bowl, todo all-galaxies, full now.bowl))
+  :_  this(state new(next `now.bowl, todo all-galaxies, full *@da))
   %+  weld
     ^-  (list card)
     ?~(next.new ~ [%pass /tree %arvo %b %rest u.next.new]~)
@@ -525,8 +550,14 @@
     =?  todo  again  all-galaxies
     =?  full  again  now.bowl
     =?  cards  ?=(^ todo)
-      [[%pass /chart %arvo %b %wait now.bowl] cards]
+      [[%pass ?:(again /lost /chart) %arvo %b %wait now.bowl] cards]
     [[[%pass /tree %arvo %b %wait nex] cards] this(next `nex)]
+  ::  find what %azimuth's index is missing (a fifth of a second, so it gets
+  ::  an event to itself), then draw the chart with it
+  ::
+  ?:  ?=([%lost ~] wire)
+    :_  this(lost find-lost:hc)
+    [%pass /chart %arvo %b %wait (add now.bowl chart-gap)]~
   ::  draw a few galaxies, then let everyone else have a turn
   ::
   ?:  ?=([%chart ~] wire)
@@ -606,6 +637,9 @@
       =/  e  (to-event:hc u.d)
       ?~  e  `this
       =/  ev=event  [now.bowl ship.u.d u.e]
+      =?  lost  ?=(%sponsor -.u.e)
+        ?~  to.u.e  (~(del by lost) ship.u.d)
+        (~(put by lost) ship.u.d u.to.u.e)
       :_  %=  this
             events  (scag max-events `(list event)`[ev events])
             todo    (weld todo (skip (touched:hc ship.u.d u.e) |=(g=@ud ?=(^ (find ~[g] todo)))))
@@ -1093,7 +1127,41 @@
   .^((set ship) %gx (bp %pals /leeches/noun))
 ::
 ++  nas  .^(naive-state %gx (bp %azimuth /nas/noun))
-++  spo  .^(sponsors %gx (bp %azimuth /spo/noun))
+++  raw-spo  .^(sponsors %gx (bp %azimuth /spo/noun))
+::  +spo: %azimuth's sponsor index, with the ships it lost put back
+::
+++  spo
+  ^-  sponsors
+  =/  sp=sponsors  raw-spo
+  =/  pos  points:nas
+  =/  ls=(list [who=ship to=ship])  ~(tap by lost)
+  |-
+  ?~  ls  sp
+  =/  pin  (get-point pos who.i.ls)
+  ?.  &(?=(^ pin) has.sponsor.net.u.pin =(to.i.ls who.sponsor.net.u.pin))
+    $(ls t.ls)
+  =/  r=[residents=(set ship) requests=(set ship)]
+    (~(gut by sp) to.i.ls [~ ~])
+  =.  residents.r  (~(put in residents.r) who.i.ls)
+  $(ls t.ls, sp (~(put by sp) to.i.ls r))
+::  +find-lost: every ship whose sponsor doesn't have it in the index
+::
+++  find-lost
+  ^-  (map ship ship)
+  =/  sp=sponsors  raw-spo
+  =/  a=points  points:nas
+  =|  out=(map ship ship)
+  |-  ^+  out
+  ?~  a  out
+  =.  out  $(a l.a)
+  =.  out  $(a r.a)
+  =/  k=ship   -.n.a
+  =/  p=point  +.n.a
+  =*  to  who.sponsor.net.p
+  ?.  &(has.sponsor.net.p !=(k to))  out
+  =/  e  (~(get by sp) to)
+  ?:  &(?=(^ e) (~(has in residents.u.e) k))  out
+  (~(put by out) k to)
 ::
 ++  get-point
   |=  [a=points who=ship]
@@ -1593,8 +1661,8 @@
 ::  +sync-installs: stamp new installs and retract removed ones, as hits
 ::
 ++  sync-installs
-  |=  st=state-8
-  ^-  (quip card state-8)
+  |=  st=state-9
+  ^-  (quip card state-9)
   =/  now-have  my-installs
   =|  cards=(list card)
   =/  new  (skip ~(tap by now-have) |=([k=[ship desk] *] (~(has by mine.st) k)))

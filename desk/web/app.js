@@ -237,6 +237,9 @@ let showAdopted = false;
 try { showAdopted = localStorage.getItem('sextant-adopted') === '1'; } catch {}
 let showEsc = false; // all of them at once is a lot: a ship's own show when you pick it
 try { showEsc = localStorage.getItem('sextant-esc') === '1'; } catch {}
+// the marks that make the map yours; with all of them off it's everyone's map
+const MARKS = { pals: true, mine: true, watched: true };
+for (const k in MARKS) try { MARKS[k] = localStorage.getItem('sextant-mark-' + k) !== '0'; } catch {}
 function layoutNode(node) {
   const all = [...(node.allStars || []), ...(node.allPlanets || []), ...(node.allMoons || [])];
   const vis = showCold ? all : all.filter((k) => k.life !== 0);
@@ -489,10 +492,11 @@ function drawNode(c, n, sx, sy, r, alpha) {
     c.fillStyle = col; c.beginPath(); c.arc(sx, sy, r, 0, TAU);
     if (n.c === 'keyed' && r > 2) { c.strokeStyle = col; c.stroke(); } else c.fill();
   }
-  if (n.pal) { c.strokeStyle = P.accent; c.beginPath(); c.arc(sx, sy, r + 3, 0, TAU); c.stroke(); }
+  const ring = MARKS.pals && n.pal;
+  if (ring) { c.strokeStyle = P.accent; c.beginPath(); c.arc(sx, sy, r + 3, 0, TAU); c.stroke(); }
   // sponsored by someone other than its parent
-  if (showAdopted && n.adopted && r > 2) { c.strokeStyle = P.accent; c.globalAlpha = a * 0.6; c.setLineDash([2, 3]); c.beginPath(); c.arc(sx, sy, r + (n.pal ? 6 : 3), 0, TAU); c.stroke(); c.setLineDash([]); }
-  if (n.mine) {
+  if (showAdopted && n.adopted && r > 2) { c.strokeStyle = P.accent; c.globalAlpha = a * 0.6; c.setLineDash([2, 3]); c.beginPath(); c.arc(sx, sy, r + (ring ? 6 : 3), 0, TAU); c.stroke(); c.setLineDash([]); }
+  if (MARKS.mine && n.mine) {
     c.globalAlpha = a; c.strokeStyle = P.accent; c.beginPath();
     for (let q = 0; q < 4; q++) {
       const ang = (q * TAU) / 4;
@@ -810,8 +814,10 @@ function drawLayers() {
   const sw = (id, label, on, note) => `<button class="lsw" role="switch" aria-checked="${on}" data-sw="${id}"><span>${label}</span><small>${note}</small><i></i></button>`;
   $('layers').innerHTML = `<div class="lbl">Galaxies and stars</div>
     ${CLASSES.filter(([k]) => n[k]).map(([k, label]) => `<button class="lkey${sky.focus === k ? ' on' : ''}" data-key="${k}"><i class="dot ${k}"></i><span>${label}</span><small>${n[k].toLocaleString()}</small></button>`).join('')}
-    <div class="lkey mark"><i class="dot pal"></i><span>Your pals</span><small>${T.gals.concat(...T.gals.map((g) => g.allStars)).filter((x) => x.pal).length}</small></div>
     <div class="lbl">Layers</div>
+    ${sw('pals', 'Your pals', MARKS.pals, all.filter((x) => x.pal).length)}
+    ${sw('mine', 'Your ship and sponsors', MARKS.mine, '')}
+    ${sw('watched', 'Watched ships', MARKS.watched, WATCHED?.size || 0)}
     ${sw('esc', 'Escape requests', showEsc, escaping().length)}
     ${sw('adopted', 'Adopted ships', showAdopted, T.gals.reduce((a, g) => a + g.allStars.filter((x) => x.adopted).length, 0))}
     ${sw('cold', 'Never booted', showCold, (n.cold || 0).toLocaleString())}
@@ -820,6 +826,7 @@ function drawLayers() {
 $('layers').onclick = (e) => {
   const k = e.target.closest('[data-key]'), w = e.target.closest('[data-sw]')?.dataset.sw;
   if (k) return setFocus(k.dataset.key);
+  if (w in MARKS) { MARKS[w] = !MARKS[w]; try { localStorage.setItem('sextant-mark-' + w, MARKS[w] ? '1' : '0'); } catch {} }
   if (w === 'esc') { showEsc = !showEsc; try { localStorage.setItem('sextant-esc', showEsc ? '1' : '0'); } catch {} }
   if (w === 'adopted') { showAdopted = !showAdopted; try { localStorage.setItem('sextant-adopted', showAdopted ? '1' : '0'); } catch {} }
   if (w === 'cold') {
@@ -1627,7 +1634,7 @@ function drawEscapes(c) {
 }
 // watched ships wear a small four-point marker
 function drawWatched(c) {
-  if (!WATCHED?.size) return;
+  if (!MARKS.watched || !WATCHED?.size) return;
   c.strokeStyle = P.accent; c.lineWidth = 1.3; c.globalAlpha = 0.9;
   for (const n of sky.drawn) {
     if (!WATCHED.has(n.ship)) continue;
