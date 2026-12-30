@@ -903,7 +903,15 @@ async function askNow(n, d) {
 let panelData = null;
 function panelOpen(yes) { $('panel').hidden = !yes; $('browse').hidden = yes; }
 const closeBtn = '<button class="ib pclose" id="pclose" title="Back to the list" aria-label="Back to the list">✕</button>';
-$('panel').addEventListener('click', (e) => { if (e.target.closest('#pclose')) select(null); });
+$('panel').addEventListener('click', (e) => {
+  if (e.target.closest('#pclose')) select(null);
+  else if (e.target.closest('.phead .sigil')) centerOn(panelFor);
+});
+// the open ship's sigil brings it to the middle of the map
+async function centerOn(ship) {
+  const n = ship && await locate(ship);
+  if (n && panelFor === ship) flyToNode(n.hidden ? n.parentNode : n);
+}
 // above the list: where you are
 function browseHead() {
   const ctx = sky.ctx;
