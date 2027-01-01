@@ -121,13 +121,15 @@ function buildCircle() {
   if (CIRCLE.built) return; CIRCLE.built = true;
   const root = $('circle');
   root.innerHTML = `<section class="stage cstage" id="cstage" aria-label="Your pals, nearer the more lately they were heard from">
-      <svg class="crings" id="crings" aria-hidden="true"></svg><div class="cpeople" id="cpeople"></div>
+      <canvas class="cplate" id="cplate" aria-hidden="true"></canvas><svg class="crings" id="crings" aria-hidden="true"></svg><div class="cpeople" id="cpeople"></div>
       <div class="hud title"><div class="crumbs"><b>Pals</b></div><div id="csub"></div></div>
       <div class="hud ctags" id="ctags"></div><a class="hud cpeers" id="cpeers" href="#/peers" hidden></a>
+      <button class="hud ib" id="csidebtn" data-do="side" aria-label="Side panel"></button>
       <div class="hud cnote" id="cnote" aria-live="polite"></div>
     </section>
     <div class="side"><form class="cfind" id="cfind" autocomplete="off"><input id="cq" placeholder="Find or add a pal" spellcheck="false" autocapitalize="off" aria-label="Find or add a pal"></form>
       <div class="croster" id="croster"></div><aside class="panel ccard" id="ccard" hidden></aside></div>`;
+  $('csidebtn').innerHTML = ICO.side; circleSideState();
   const over = (e) => { const b = e.target.closest?.('[data-who]'); point(b ? b.dataset.who : null); };
   root.addEventListener('pointerover', over); root.addEventListener('pointerleave', () => point(null));
   root.addEventListener('click', (e) => {
@@ -149,6 +151,18 @@ function buildCircle() {
   new ResizeObserver(() => { if (circleOpen()) { circleSize(); placePeople(); } }).observe($('cstage'));
   document.addEventListener('visibilitychange', () => { if (!document.hidden && circleOpen()) { CIRCLE.t = 0; circleRun(); } });
 }
+// the list can be put away. Opening somebody brings the panel out for as long as they're open
+let circleSide = true;
+try { circleSide = localStorage.getItem('sextant-pals-side') !== '0'; } catch {}
+function circleSideState() {
+  const out = circleSide || !!CIRCLE.sel, b = $('csidebtn'); $('circle').classList.toggle('wide', !out);
+  b.classList.toggle('on', out); b.title = out ? 'Hide the side panel' : 'Show the side panel'; b.setAttribute('aria-pressed', out);
+}
+function circleSideFlip() {
+  const out = circleSide || !!CIRCLE.sel; circleSide = !out; try { localStorage.setItem('sextant-pals-side', circleSide ? '1' : '0'); } catch {}
+  if (out && CIRCLE.sel) openPerson(null); else circleSideState();
+}
+const backText = () => (circleSide ? '‹ Everyone' : '‹ Close');
 function circleSize() {
   const b = $('cstage').getBoundingClientRect(); CIRCLE.W = b.width; CIRCLE.H = b.height;
   CIRCLE.k = Math.max(.66, Math.min(1.2, Math.min(b.width / 760, b.height / 600)));
@@ -198,7 +212,7 @@ function planRings(people) {
   by.forEach((l) => l.sort((a, b) => placeOf(a.ship) - placeOf(b.ship)));
   const bands = by.map((l, b) => ({ b, l, n: 1 })).filter((x) => x.l.length);
   if (!bands.length) return [];
-  const X = Math.max(60, W / 2 - 52 * k), Y = Math.max(60, H / 2 - Math.max(50 * k, W < 500 ? 50 : 0));
+  const X = Math.max(60, W / 2 - 52 * k), Y = Math.max(60, H / 2 - Math.max(50 * k, W < 500 ? 60 : 0));
   let out = [], fit = 1;
   for (let go = 0; go < 30; go++) {
     const R = bands.reduce((t, x) => t + x.n, 0), lo = R === 1 ? .62 : R === 2 ? .46 : .36; let i = 0, tight = null; out = [];
@@ -220,8 +234,8 @@ function placePeople() {
   const people = [...CIRCLE.who.values()]; if (CIRCLE.extra && !CIRCLE.who.has(CIRCLE.extra.ship)) people.push(CIRCLE.extra);
   const old = CIRCLE.rings; CIRCLE.rings = planRings(people); CIRCLE.rings.forEach((r, i) => { r.turn = old[i]?.turn ?? i * .137; });
   $('crings').setAttribute('viewBox', `${-W / 2} ${-H / 2} ${W} ${H}`);
-  if (!$('clines')) $('crings').innerHTML = '<g id="corbits"></g><g id="clines"></g>';
-  drawRings();
+  if (!$('clines')) $('crings').innerHTML = '<g id="corbits"></g><g id="ctails"><path/><path/><path/></g><g id="clines"></g>';
+  drawRings(); drawPlate();
   let mine = $('cme');
   if (!mine) { mine = document.createElement('button'); mine.id = 'cme'; mine.className = 'cme'; mine.tabIndex = -1; mine.title = 'You'; mine.onclick = (e) => { e.stopPropagation(); openPerson(null); }; host.append(mine); }
   const face = faceOf(me?.ship || '~zod'); if (mine.dataset.f !== face) { mine.dataset.f = face; mine.innerHTML = face; }
@@ -246,6 +260,54 @@ function placePeople() {
   for (const s of left) { const { el } = spots.get(s); spots.delete(s); el.style.pointerEvents = 'none'; const a = stir(el, [{}, { opacity: 0, scale: .5 }], 320, { fill: 'forwards' }); a ? (a.onfinish = () => el.remove()) : el.remove(); }
   CIRCLE.brisk = performance.now() + 1600; if (CIRCLE.nap) circleRun();
   if (reduceMotion) stepPeople(1, 0);
+}
+// what the orbits are engraved on: a graduated limb, a scale along each orbit and a compass star
+// under you. It stays still, so it's drawn once and again only when the layout or colours change
+function drawPlate() {
+  const c = $('cplate'), { W, H, k, rings } = CIRCLE, css = getComputedStyle($('circle')), v = (n) => css.getPropertyValue(n).trim(), acc = v('--acc-rgb'), ok = v('--ok'), dpr = Math.min(3, devicePixelRatio || 1);
+  const key = [W, H, dpr, acc, ok, ...rings.map((r) => r.b + ':' + r.rx.toFixed() + ':' + r.ry.toFixed())].join(); if (CIRCLE.plate === key) return;
+  const first = !CIRCLE.plate; CIRCLE.plate = key; c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+  const g = c.getContext('2d'), ink = (a) => `rgba(${acc}, ${a})`, light = document.documentElement.classList.contains('light') ? 1.5 : 1;
+  g.setTransform(dpr, 0, 0, dpr, (W * dpr) / 2, (H * dpr) / 2);
+  const oval = (x, y) => { g.beginPath(); g.ellipse(0, 0, x, y, 0, 0, TAU); }, line = (a, w = 1) => { g.strokeStyle = ink(a * light); g.lineWidth = w; g.stroke(); };
+  const ring = (x, y) => ({ x, y, path: walk(x, y) });
+  // marks square to the curve, evenly spaced along it: every fifth longer, every tenth longer still
+  const scale = (o, lens, alphas, gap, out = 1) => {
+    const n = [360, 240, 180, 120, 60].find((q) => o.path.len / q >= gap) || 60, by = [[], [], []];
+    for (let i = 0; i < n; i++) by[i % 10 === 0 ? 2 : i % 5 === 0 ? 1 : 0].push(i / n);
+    by.forEach((l, z) => { g.beginPath(); for (const t of l) { const [x, y] = o.path.at(t), nx = x / (o.x * o.x), ny = y / (o.y * o.y), d = Math.hypot(nx, ny) || 1; g.moveTo(x, y); g.lineTo(x + (nx / d) * lens[z] * out, y + (ny / d) * lens[z] * out); } line(alphas[z]); });
+  };
+  const X = Math.max(60, W / 2 - 52 * k), Y = Math.max(60, H / 2 - Math.max(50 * k, W < 500 ? 60 : 0)), edge = W < 500 ? 10 : 27 * k, limb = ring(X + edge, Y + edge);
+  // light falls from the middle; each band is a step darker than the one inside it
+  for (const q of [...rings].reverse()) { oval(q.rx, q.ry); g.fillStyle = ink(.018 * light); g.fill(); }
+  const inner = rings[0]; if (inner && inner.b === 0) { g.save(); g.scale(1, inner.ry / inner.rx); const f = g.createRadialGradient(0, 0, inner.rx * .45, 0, 0, inner.rx); f.addColorStop(0, 'transparent'); f.addColorStop(1, ok); g.globalAlpha = .07; g.fillStyle = f; g.beginPath(); g.arc(0, 0, inner.rx, 0, TAU); g.fill(); g.restore(); }
+  // hour lines out to the limb
+  g.beginPath(); for (let i = 0; i < 24; i++) { const a = (i / 24) * TAU, x = Math.cos(a), y = Math.sin(a), from = i % 2 ? .8 : .24; g.moveTo(x * limb.x * from, y * limb.y * from); g.lineTo(x * limb.x, y * limb.y); } line(.05);
+  // the limb
+  oval(limb.x, limb.y); line(.34); oval(limb.x - 3, limb.y - 3); line(.12); scale(limb, [4, 6, 9].map((n) => n * Math.max(.8, k)), [.2, .34, .6], 5);
+  for (let i = 0; i < 4; i++) { const x = [0, limb.x, 0, -limb.x][i], y = [-limb.y, 0, limb.y, 0][i]; g.save(); g.translate(x, y); g.rotate((i * TAU) / 4); g.beginPath(); g.moveTo(0, 7); g.lineTo(-4, -1); g.lineTo(4, -1); g.closePath(); g.fillStyle = ink(.7); g.fill(); g.restore(); }
+  for (const q of rings) scale({ x: q.rx, y: q.ry, path: q.path }, [2.5, 4, 6], q.b === 0 ? [.18, .3, .46] : [.1, .17, .28], 7, -1);
+  // the star: long points to the quarters, short ones between, each half lit and half in shade
+  const size = Math.min(92 * k, inner ? Math.min(inner.rx, inner.ry) - inner.size / 2 - 8 : 92 * k);
+  oval(size * .8, size * .8); line(.13); oval(size * .8 - 3, size * .8 - 3); line(.07);
+  for (const [n, far, w] of [[1, .74, .2], [0, 1, .24]]) for (let i = 0; i < 4; i++) {
+    g.save(); g.rotate(((i + n / 2) * TAU) / 4);
+    for (const side of [-1, 1]) { g.beginPath(); g.moveTo(0, 0); g.lineTo(side * size * w, -size * w); g.lineTo(0, -size * far); g.closePath(); g.fillStyle = ink((side < 0 ? .3 : .09) * (n ? .6 : 1) * light); g.fill(); line(.3); }
+    g.restore();
+  }
+  if (!first) stir(c, [{ opacity: 0 }, { opacity: 1 }], 600);
+}
+// a short wake behind everyone online, along the way they're drifting
+function drawTails() {
+  const g = $('ctails'); if (!g) return;
+  const d = ['', '', ''];
+  for (const o of CIRCLE.spots.values()) {
+    const r = o.ring; if (r.b !== 0 || !shows(o.p) || o.p.status !== 'live') continue;
+    const [hx, hy] = r.path.at(o.t + r.turn); if (Math.hypot(hx - o.x, hy - o.y) > 4) continue; // on the way to somewhere else
+    const skip = (r.size / 2 + 5) / r.path.len, long = Math.min(54 * CIRCLE.k, r.path.len / r.who.length - r.size - 12) / r.path.len / 3; if (long * r.path.len < 3) continue;
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { const [x, y] = r.path.at(o.t + r.turn - skip - long * (i + j / 2)); d[i] += `${j ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`; }
+  }
+  d.forEach((x, i) => g.children[i].setAttribute('d', x));
 }
 function drawRings() {
   const g = $('corbits'), NS = 'http://www.w3.org/2000/svg', left = new Set(g.children), nth = {};
@@ -286,7 +348,7 @@ function circleFrame(t) {
   if (t < CIRCLE.brisk) CIRCLE.raf = requestAnimationFrame(circleFrame); else CIRCLE.nap = setTimeout(circleRun, 80 + CIRCLE.spots.size * .7);
   const dt = CIRCLE.t ? Math.min(.1, (t - CIRCLE.t) / 1000) : .016; CIRCLE.t = t;
   CIRCLE.slow += ((CIRCLE.hot ? 0 : 1) - CIRCLE.slow) * Math.min(1, dt * 6); // they hold still to be clicked
-  stepPeople(1 - Math.exp(-dt * 4.5), dt);
+  stepPeople(1 - Math.exp(-dt * 4.5), dt); drawTails();
 }
 
 // ---------------------------------------------------------------- the list
@@ -319,12 +381,12 @@ function drawRoster() {
 // ---------------------------------------------------------------- one person
 
 async function openPerson(ship) {
-  CIRCLE.sel = ship; CIRCLE.extra = null; CIRCLE.card = null;
+  CIRCLE.sel = ship; CIRCLE.extra = null; CIRCLE.card = null; circleSideState();
   const turned = $('ccard').hidden === !!ship; $('ccard').hidden = !ship; $('croster').hidden = !!ship; fadeIn(ship ? $('ccard') : turned ? $('croster') : null, 200);
   if (!ship) { placePeople(); return; }
   if (!CIRCLE.who.has(ship)) {
-    $('ccard').innerHTML = `<button class="cback" data-do="back">‹ Everyone</button><div class="empty">Looking up ${esc(ship)}</div>`;
-    try { const d = await cget('/ship/' + ship); if (CIRCLE.sel !== ship) return; CIRCLE.extra = d; } catch { if (CIRCLE.sel === ship) $('ccard').innerHTML = `<button class="cback" data-do="back">‹ Everyone</button><div class="empty">There's no ship called ${esc(ship)}</div>`; return; }
+    $('ccard').innerHTML = `<button class="cback" data-do="back">${backText()}</button><div class="empty">Looking up ${esc(ship)}</div>`;
+    try { const d = await cget('/ship/' + ship); if (CIRCLE.sel !== ship) return; CIRCLE.extra = d; } catch { if (CIRCLE.sel === ship) $('ccard').innerHTML = `<button class="cback" data-do="back">${backText()}</button><div class="empty">There's no ship called ${esc(ship)}</div>`; return; }
   }
   placePeople(); drawPerson(); $('ccard').scrollTop = 0;
   const p = whoIs(ship);
@@ -337,7 +399,7 @@ function drawPerson() {
   const ship = CIRCLE.sel, p = whoIs(ship), el = $('ccard'); if (!p) return;
   const f = profOf(ship), rel = relOf(p), typing = document.activeElement?.id === 'ctagin' ? $('ctagin').value : null;
   const says = { mutual: 'Mutual pals', asks: 'Added you', sent: sentText(p), watch: '' }[rel];
-  const html = `<button class="cback" data-do="back">‹ Everyone</button>
+  const html = `<button class="cback" data-do="back">${backText()}</button>
     <div class="cwho ${p.status || 'none'}"><span class="cf">${faceOf(ship)}</span><h2>${esc(f.name || ship)}</h2>${f.name && f.name !== ship ? `<button class="cship" data-do="copy" title="Copy">${esc(ship)}</button>` : ''}
       <div class="sub">${dot(p.status)}<span>${esc([p.kind, p.status === 'live' ? 'online' : p.last ? 'heard ' + ago(p.last) : statusText(p.status), says].filter(Boolean).join(' · '))}</span></div>${f.status ? `<div class="cstat">${esc(f.status)}</div>` : ''}</div>
     ${f.bio ? `<p class="prbio all">${linked(f.bio)}</p>` : ''}
@@ -368,6 +430,7 @@ async function circleCall(path, method) {
   return true;
 }
 async function circleDo(what, ship, el) {
+  if (what === 'side') return circleSideFlip();
   const p = whoIs(ship), name = ship && nameOf(ship);
   // show it at once, then read what the ship says
   const settle = async () => { CIRCLE.seq++; cache.delete('/pals'); cache.delete('/ship/' + ship); CIRCLE.list = null; drawCircle(); await new Promise((ok) => setTimeout(ok, 900)); await readCircle().catch(() => {}); };

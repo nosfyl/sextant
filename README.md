@@ -79,7 +79,7 @@ Apps you have get **Launch** and **Uninstall**. In [%vantage](https://github.com
 
 The **Pals** tab puts you in the middle and your people around you: the nearer somebody is, the more lately their ship was heard from. The rings are online, today, this week and longer ago, and people move between them while you watch.
 
-- **Everyone** is shown by their Tlon picture and nickname, or their sigil. The list beside the rings has the same people.
+- **Everyone** is shown by their Tlon picture and nickname, or their sigil. The list beside the rings has the same people; the button at the top right puts it away.
 - **A dashed thread** ties you to anyone who added you and is waiting. **Add back** is one click. For those you added, it says whether your request was delivered.
 - **Click somebody** for their profile, to message them, watch them, see them on the map, or remove them (with an undo).
 - **Tags** are your `%pals` lists. Add and remove them on a person, and pick one at the bottom to see only those people.
