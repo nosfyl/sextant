@@ -46,6 +46,7 @@ Ames can't tell you who is online: it only learns about a ship when packets flow
 Click any ship to select it. Click it again to zoom in.
 
 - Its **sigil**, green if it answers, its sponsor, parent, keys and escape requests, and its owner and proxy addresses (copy, open on Etherscan, or **◎** to see everything that address controls).
+- Its **profile** from Tlon: picture, nickname, status and bio. If your ship has none and the other is online, it asks for it, and follows it from then on as Tlon does.
 - **%pals:** whether you're mutuals, whether they got your request, and add or remove them in one click.
 - **☆ Watch:** get a Landscape notification when the ship stops answering, comes back, or changes on Azimuth. Watched ships are checked every 5 minutes and wear a small marker on the map.
 - **Trace route** (below).
@@ -76,13 +77,16 @@ Apps you have get **Launch** and **Uninstall**. In [%vantage](https://github.com
 
 ### Pals and peers
 
-![the Pals tab](docs/screenshots/v1.4/pals.png)
+The **Pals** tab puts you in the middle and your people around you: the nearer somebody is, the more lately their ship was heard from. The rings are online, today, this week and longer ago, and people move between them while you watch.
 
-The **Pals** tab puts the ships you care about on one page:
+- **Everyone** is shown by their Tlon picture and nickname, or their sigil. The list beside the rings has the same people.
+- **A dashed thread** ties you to anyone who added you and is waiting. **Add back** is one click. For those you added, it says whether your request was delivered.
+- **Click somebody** for their profile, to message them, watch them, see them on the map, or remove them (with an undo).
+- **Tags** are your `%pals` lists. Add and remove them on a person, and pick one at the bottom to see only those people.
+- **Find or add a pal:** one box that finds people by nickname, ship, status or tag, and offers to add or watch any other ship you name.
+- **☆ Watch** a ship, pal or not, for a Landscape notification when it stops answering, comes back, or changes on Azimuth. **Test alert** shows you what one looks like.
 
-- **Watching ★** at the top: add a ship by name, see each one's status, and ✕ to stop. You get a Landscape notification when a watched ship stops answering, comes back, or changes on Azimuth. **Test** shows you what one looks like.
-- **%pals** below it: mutuals, the pals you added (with a box to add more), and the ones who added you.
-- **Peers** on the right: every ship your ship has talked to, packed into a grid. Each galaxy is a band, open by default, with a bar for how much of it is live. Its stars are tiles with one pip per peer under them (live first, and in proportion once a pip stands for several ships); open a tile to spread its planets out as chips. Sort by most live, most peers, last answered or name; filter to live ships or pals; or flip to one flat list. Pals are outlined: ★ mutual, ☆ you added them, ⇠ they added you.
+**Peers**, at the bottom right, opens every ship your ship has talked to, packed into a grid. Each galaxy is a band with a bar for how much of it is live. Its stars are tiles with one pip per peer under them; open a tile to spread its planets out. Sort by most live, most peers, last answered or name; filter to live ships or pals; or flip to one flat list. Pals are outlined: ★ mutual, ☆ you added them, ⇠ they added you.
 
 **Is the count current?** Each galaxy band shows how long since its stalest peer was checked (green within 15 minutes, then dimmer), and the header shows how much of the list was checked within the hour. **Recheck stale** asks every peer that's gone an hour without a check, stalest first; the **↻** on a band rechecks that galaxy now. A recheck keeps about 45 requests out at once and tops up as answers land, and the counts update as it goes. Asking a ship makes it a peer, so rechecking also grows the list with ships your ship hadn't heard from.
 

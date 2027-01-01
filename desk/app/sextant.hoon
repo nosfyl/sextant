@@ -647,7 +647,7 @@
       ?.  (~(has in watch) ship.u.d)  ~
       (notify:hc ship.u.d (describe:hc u.e))
     ==
-  ?.  ?=([?(%ping %pal %ally %install %hi %hark) *] wire)  (on-agent:def wire sign)
+  ?.  ?=([?(%meet %ping %pal %ally %install %hi %hark) *] wire)  (on-agent:def wire sign)
   ?.  ?=(%poke-ack -.sign)  `this
   ~?  ?=(^ p.sign)  [dap.bowl %poke-failed wire]
   `this
@@ -700,6 +700,9 @@
   ::
       [%style ~]
     (give (respond 'text/css' (file /web/style/css)))
+  ::
+      [%pals ~]
+    (give (respond 'text/javascript' (file /web/pals/js)))
   ::
       [%sigil ~]
     (give (respond 'text/javascript' (file /web/sigil/js)))
@@ -759,6 +762,23 @@
               %poke  %helm-send-hi  !>([u.who ~])
           ==
       (give [[204 ~] ~])
+    ?:  ?=([%meet ~] t.site)
+      ::  have %contacts follow these ships' profiles, as Tlon does for
+      ::  anybody it shows; owner only. the page asks only for ships online
+      ::
+      ?.  authed  (give [[403 ~] ~])
+      ?:  get  (give [[405 ~] ~])
+      ?.  (running %contacts)  (give [[409 ~] ~])
+      =/  who=(list ship)
+        ?~  body.request.req  ~
+        =/  j  (de:json:html q.u.body.request.req)
+        ?.  ?=([~ %a *] j)  ~
+        (murn (scag 60 p.u.j) |=(x=json ?.(?=(%s -.x) ~ (slaw %p p.x))))
+      ?~  who  (give [[400 ~] ~])
+      :-  :*  %pass  /meet  %agent  [our.bowl %contacts]
+              %poke  %contact-action-1  !>([%meet `(list ship)`who])
+          ==
+      (give [[204 ~] ~])
     ?:  ?=([%pal @ ~] t.site)
       ::  add (POST) or remove (DELETE) a pal; owner only
       ::
@@ -769,6 +789,25 @@
       =/  del=?  ?=(%'DELETE' method.request.req)
       ?.  |(del ?=(%'POST' method.request.req))  (give [[405 ~] ~])
       =/  cmd=pal-command  ?:(del [%part u.who ~] [%meet u.who ~])
+      :-  :*  %pass  /pal/(scot %p u.who)  %agent  [our.bowl %pals]
+              %poke  %pals-command  !>(cmd)
+          ==
+      (give [[204 ~] ~])
+    ?:  ?=([%pal @ @ ~] t.site)
+      ::  tag (POST) or untag (DELETE) a pal we have; owner only. %pals
+      ::  keeps a pal whose last tag goes
+      ::
+      =/  who  (slaw %p i.t.t.site)
+      =*  tag  i.t.t.t.site
+      ?.  &(?=(^ who) !=('' tag) ((sane %ta) tag))  (give [[400 ~] ~])
+      ?.  authed  (give [[403 ~] ~])
+      ?.  (running %pals)  (give [[409 ~] ~])
+      =/  del=?  ?=(%'DELETE' method.request.req)
+      ?.  |(del ?=(%'POST' method.request.req))  (give [[405 ~] ~])
+      =/  rec  .^(pal-records %gx (bp %pals /noun))
+      ?.  (~(has by outgoing.rec) u.who)  (give [[409 ~] ~])
+      =/  cmd=pal-command
+        ?:(del [%part u.who (sy tag ~)] [%meet u.who (sy tag ~)])
       :-  :*  %pass  /pal/(scot %p u.who)  %agent  [our.bowl %pals]
               %poke  %pals-command  !>(cmd)
           ==
@@ -1082,20 +1121,59 @@
       [%desk @ ~]
     ?.  ((sane %tas) i.t.site)  ~
     `(desk-json i.t.site)
-  ::  /api/pals: our pals graph, with status
+  ::  /api/pals: our pals graph, with status, our tags for each, and
+  ::  whether %pals heard back about our request (see +detail-json)
   ::
       [%pals ~]
     ?~  pals.ctx  `~
     =/  pos  points:nas
     =/  all  (~(uni in targets.u.pals.ctx) leeches.u.pals.ctx)
+    =/  rec  .^(pal-records %gx (bp %pals /noun))
     :-  ~
     :-  %a
     %+  turn  (sort ~(tap in all) lth)
-    |=(k=@p (ship-json k (get-point pos k) ctx))
+    |=  k=@p
+    ^-  json
+    =/  base  (ship-json k (get-point pos k) ctx)
+    ?>  ?=(%o -.base)
+    =/  tags=(list @ta)
+      (sort ~(tap in `(set @ta)`(~(gut by outgoing.rec) k ~)) aor)
+    =/  ack  (~(get by receipts.rec) k)
+    :-  %o
+    %-  ~(gas by p.base)
+    :~  ['tags' a+(turn tags |=(t=@ta `json`s+t))]
+        ['palAck' ?~(ack ~ b+u.ack)]
+    ==
   ::  /api/peers: every ship our ship knows on the network
   ::
       [%peers ~]
     `(peers-json ctx 0 1.000.000)
+  ::  /api/peers/sum: how many, how many online, how many checked this hour
+  ::
+      [%peers %sum ~]
+    =/  all  (peer-set ctx)
+    =/  hour  (sub now.bowl ~h1)
+    =/  [live=@ud late=@ud]
+      %-  ~(rep in all)
+      |=  [k=@p live=@ud late=@ud]
+      =/  q  (status k ctx)
+      =/  p  (~(get by probes) k)
+      :-  ?:(&(?=(^ q) ?=(%live kind.u.q)) +(live) live)
+      ?:(&(?=(^ p) (gth sent.u.p hour)) +(late) late)
+    :-  ~
+    %-  pairs
+    :~  n+(numb ~(wyt in all))
+        live+(numb live)
+        hour+(numb late)
+    ==
+  ::  /api/peers/lean/0 to 7: all of them in eight unsorted parts, each
+  ::  ship a short row (see +peers-lean)
+  ::
+      [%peers %lean @ ~]
+    =/  n  (rush i.t.t.site dem)
+    ?~  n  ~
+    ?:  (gte u.n 8)  `a+~
+    `(peers-lean ctx u.n)
   ::  the same in pages of 300, so reading them all doesn't hold the ship
   ::  up for a second or more; past the end is []
   ::
@@ -1103,6 +1181,45 @@
     =/  n  (rush i.t.site dem)
     ?~  n  ~
     `(peers-json ctx (mul 300 u.n) 300)
+  ==
+::
+++  peer-set
+  |=  =ctx
+  ^-  (set @p)
+  (~(uni in ~(key by chums.ctx)) ~(key by peers.ctx))
+::
+::  +peers-lean: an eighth of our peers, as rows of ship, status, last
+::  heard, last checked, pals (1 we added them, 2 they added us), sponsor,
+::  parent, index
+::
+++  peers-lean
+  |=  [=ctx n=@ud]
+  ^-  json
+  =,  enjs:format
+  =/  pos  points:nas
+  =/  all=(list @p)  ~(tap in (peer-set ctx))
+  :-  %a
+  %+  murn  all
+  |=  k=@p
+  ^-  (unit json)
+  ?.  =(n (mod (mug k) 8))  ~
+  =/  q  (status k ctx)
+  =/  p  (~(get by probes) k)
+  =/  pin  (get-point pos k)
+  =/  pal=@ud
+    ?~  pals.ctx  0
+    %+  add  ?:((~(has in targets.u.pals.ctx) k) 1 0)
+    ?:((~(has in leeches.u.pals.ctx) k) 2 0)
+  :-  ~
+  :-  %a
+  :~  s+(scot %p k)
+      ?~(q ~ s+kind.u.q)
+      ?~(q ~ ?:(=(*@da last.u.q) ~ (time last.u.q)))
+      ?~(p ~ ?:(=(*@da sent.u.p) ~ (time sent.u.p)))
+      (numb pal)
+      ?~(pin ~ ?.(has.sponsor.net.u.pin ~ s+(scot %p who.sponsor.net.u.pin)))
+      ?:(?=(%czar (clan:title k)) ~ s+(scot %p (^sein:title k)))
+      (numb (index k))
   ==
 ::
 ::  +peers-json: .len of the peers our ship knows, from .from

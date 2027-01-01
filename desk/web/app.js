@@ -19,14 +19,21 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 
 async function get(path) {
   if (path === '/tree') return getTree();
-  if (path === '/peers') { // in pages, so the ship never stops for long
-    const all = [];
-    for (let i = 0; ; i++) { const ps = await get('/peers/' + i); if (!ps.length) return all; all.push(...ps); }
-  }
+  if (path === '/peers') return getPeers();
   const r = await fetch(API + path, { credentials: 'include' });
   if (r.status === 403) { location.href = '/~/login?redirect=' + encodeURIComponent(location.pathname + location.hash); throw new Error('login'); }
   if (!r.ok) throw new Error(r.status + ' ' + path);
   return r.json();
+}
+// every peer, in eight parts so the ship never stops for long
+async function getPeers(step) {
+  const all = [];
+  for (let i = 0; i < 8; i++) {
+    for (const [ship, status, last, checked, pal, sponsor, parent, idx] of await get('/peers/lean/' + i))
+      all.push({ ship, status, last, checked, target: !!(pal & 1), leech: !!(pal & 2), sponsor, parent, idx, kind: { 4: 'galaxy', 7: 'star', 14: 'planet' }[ship.length] || (ship.length > 28 ? 'comet' : 'moon') });
+    step?.(i + 1);
+  }
+  return all;
 }
 // the chart, with what we know now (p: ship -> [status, pals]) laid over it.
 // just after installing, the ship is still drawing it: wait, and say so
@@ -769,7 +776,7 @@ document.querySelectorAll('[data-z]').forEach((b) => (b.onclick = () => {
   else zoomAt(sky.w / 2, sky.h / 2, z === 'in' ? 1.8 : 1 / 1.8);
 }));
 window.addEventListener('keydown', (e) => {
-  if (e.target.closest('input')) return;
+  if ($('explore').hidden || e.target.closest('input')) return;
   if (e.key === 'Escape') { if (layersOpen()) showLayers(false); else if (sky.sel) select(null); else up(); }
   else if (e.key === '+' || e.key === '=') zoomAt(sky.w / 2, sky.h / 2, 1.5);
   else if (e.key === '-') zoomAt(sky.w / 2, sky.h / 2, 1 / 1.5);
@@ -954,6 +961,7 @@ function renderPanel(d, node = null) {
       <button role="tab" data-ptab="apps">Apps <span id="appcount"></span></button>
     </div>
     <div class="ptab" data-pane="overview">
+      <div class="prof" id="prof"></div>
       <div class="actrow">${me?.groups && d.ship !== me.ship ? `<button id="msgbtn"${pal.button ? ' class="wide"' : ''}>Message</button>` : ''}${pal.button}<button id="watchbtn" class="${d.watched ? 'on' : ''}" title="${d.watched ? 'Stop watching' : 'Get a notification when it goes quiet, comes back, or changes on Azimuth'}">${d.watched ? '★ Watching' : '☆ Watch'}</button><button id="tracebtn" title="Check every ship a packet passes through between you and ${esc(d.ship)}">Trace route</button><button id="ping" ${me?.vitals ? '' : 'disabled title="Needs %vitals, from Landscape"'}>Check</button></div>
       <div class="actnote">${pal.state}<span id="pingres"></span></div>
       <div class="trace" id="trace"></div>
@@ -979,8 +987,63 @@ function renderPanel(d, node = null) {
   if (trace && trace.ship === d.ship) renderTrace();
   const dv = $('dive'); if (dv) dv.onclick = () => dive(node);
   const pb = $('palbtn'); if (pb) pb.onclick = () => palAction(d, node, pb.dataset.act === 'add');
+  drawProfile(d.ship);
   el.scrollTop = again ? top : 0;
   loadApps(d.ship);
+  loadProfile(d);
+}
+
+// ---------------------------------------------------------------- profile
+//
+// Who a ship says it is, from Tlon's %contacts: name, picture, status and bio.
+// One we hold no profile for is followed, as Tlon does for anybody it shows,
+// but only while it's online: asking a silent ship leaves a request hanging.
+
+const PROFS = new Map(); // ship -> { at, p }, p null when it has none we know of
+const MET = new Set();
+const meet = (ships) => fetch(API + '/meet', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ships) });
+const profText = (f) => { const v = f && typeof f === 'object' ? f.value : f; return typeof v === 'string' ? v.trim() : ''; };
+const linked = (t) => t.split(/(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]'])/i).map((x, i) => (i % 2 ? `<a href="${esc(x)}" target="_blank" rel="noopener noreferrer">${esc(x.replace(/^https?:\/\/(www\.)?|\/$/gi, ''))}</a>` : esc(x))).join('');
+async function readProfile(ship) {
+  const r = await fetch(`/~/scry/contacts/v1/${ship === me?.ship ? 'self' : 'contact/' + ship}.json`, { credentials: 'include' });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error('http ' + r.status);
+  return toProfile(await r.json());
+}
+function toProfile(c) {
+  const p = { name: profText(c?.nickname), pic: profText(c?.avatar), status: profText(c?.status), bio: profText(c?.bio) };
+  return p.name || p.pic || p.status || p.bio ? p : {};
+}
+function drawProfile(ship) {
+  const el = $('prof'), p = PROFS.get(ship)?.p;
+  if (!el || panelFor !== ship) return;
+  const key = p && Object.keys(p).length ? JSON.stringify(p) : '';
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  if (!key) { el.innerHTML = ''; return; }
+  const bioP = p.bio ? `<p class="prbio">${linked(p.bio)}</p>` : '', words = (p.name ? `<b>${esc(p.name)}</b>` : '') + (p.status ? `<span>${esc(p.status)}</span>` : '');
+  const pic = okUrl(p.pic) ? `<img src="${esc(p.pic)}" alt="" referrerpolicy="no-referrer">` : '';
+  el.innerHTML = (pic || words ? `<div class="prhead">${pic}<div>${words || bioP}</div></div>` : '') + (words || !pic ? bioP : '');
+  const im = el.querySelector('img'); if (im) im.onerror = () => im.remove();
+  const bio = el.querySelector('.prbio');
+  if (bio && bio.scrollHeight > bio.clientHeight + 2) { bio.classList.add('more'); bio.title = 'Show all of it'; bio.onclick = (e) => { if (!e.target.closest('a') && !String(getSelection())) bio.classList.toggle('all'); }; }
+}
+async function loadProfile(d) {
+  const ship = d.ship, had = PROFS.get(ship);
+  if (!me?.groups) return;
+  const look = async () => { const p = await readProfile(ship); PROFS.set(ship, { at: Date.now(), p }); drawProfile(ship); return p; };
+  try {
+    if (had && Date.now() - had.at < 60e3 && (had.p || MET.has(ship))) return;
+    if (await look() || d.status !== 'live' || ship === me.ship || MET.has(ship)) return;
+    MET.add(ship);
+    const r = await meet([ship]);
+    if (!r.ok) return;
+    for (const wait of [1000, 2000, 4000, 8000, 15000]) {
+      await new Promise((ok) => setTimeout(ok, wait));
+      if (panelFor !== ship) { PROFS.delete(ship); return; } // read it afresh next time
+      if (await look()) return;
+    }
+  } catch {}
 }
 
 // ---------------------------------------------------------------- apps
@@ -1769,7 +1832,7 @@ browseTab('ships');
 // ---------------------------------------------------------------- routing
 
 function setTab(t) { document.querySelectorAll('.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === t)); }
-function mapMode(on) { $('explore').hidden = !on; $('view').hidden = on; if (on) resize(); }
+function mapMode(on) { $('explore').hidden = !on; $('view').hidden = on; $('circle').hidden = true; if (on) resize(); }
 const overlay = (msg) => { $('loading').hidden = !msg; if (msg) $('loading').textContent = msg; };
 
 // how to get around, the first time only
@@ -1824,7 +1887,7 @@ async function route() {
     }
     showApp(null);
     if (h === 'pals') return await pals();
-    if (h === 'peers') { location.replace('#/pals'); return; }
+    if (h === 'peers') return await peersView();
     if (h === 'apps') return await appsView();
     if (h === 'feed') { location.replace('#/'); return; }
     if (h.startsWith('owner/')) return await ownerView(h.slice(6).toLowerCase());
@@ -1852,29 +1915,15 @@ async function route() {
   }
 }
 
-// pals and peers on one page: %pals on the left, every ship we know on the right
-async function pals() {
+// every ship ours knows, opened from the Pals page (pals.js)
+async function peersView() {
   setTab('pals'); mapMode(false);
-  if (!$('wl')) $('view').innerHTML = '<div class="empty">Reading your pals and peers</div>';
-  const [ps, pe, w] = await Promise.all([me?.pals ? cget('/pals', 15000) : null, cget('/peers', 15000).catch(() => []), get('/watch').catch(() => [])]);
-  if (location.hash !== '#/pals') return;
-  WATCHED = new Set(w.map((x) => x.ship));
+  $('view').innerHTML = `<div class="peershead"><a href="#/pals">‹ Pals</a></div><section class="card peerscard" id="p"><div class="empty" id="ploading">Reading your peers</div></section>`;
+  const hit = cache.get('/peers'), pe = hit && Date.now() - hit.t < 60000 ? hit.v : await getPeers((n) => { if ($('ploading')) $('ploading').textContent = `Reading your peers, ${Math.round(n * 12.5)}%`; });
+  cache.set('/peers', { t: hit && hit.v === pe ? hit.t : Date.now(), v: pe });
+  if (location.hash !== '#/peers' || !$('p')) return;
   pe.sort((a, b) => (b.status === 'live') - (a.status === 'live') || (b.last || 0) - (a.last || 0));
-  $('view').innerHTML = `<div class="palsgrid"><div class="palcol"><section class="card watchcard" id="wl"></section>${ps
-    ? '<section class="card" id="m"></section><section class="card" id="o"></section><section class="card" id="i"></section>'
-    : `<section class="card empty">%pals isn't running on ${esc(me?.ship)}. Install it with <code>|install ~paldev %pals</code>.</section>`}</div>
-    <div class="palcol"><section class="card peerscard" id="p"></section></div></div>`;
-  if (ps) {
-    list($('m'), 'Mutuals', ps.filter((s) => s.target && s.leech), 'No mutual pals yet.');
-    list($('o'), 'You added', ps.filter((s) => s.target && !s.leech), 'Nobody waiting', {
-      html: `<form class="allyform palform" autocomplete="off"><input placeholder="Add a pal" spellcheck="false" aria-label="Ship to add as a pal"><button>Add</button><span class="muted palnote"></span></form>`,
-      wire: (el) => (el.querySelector('.palform').onsubmit = (e) => { e.preventDefault(); addPal(e.target); }),
-    });
-    const pend = ps.filter((s) => s.leech && !s.target); $('i').hidden = !pend.length;
-    list($('i'), 'Added you', pend, 'none');
-  }
   peerTree($('p'), pe);
-  drawWatch(w);
 }
 
 // peers, densely: every galaxy is a band (open by default) holding a grid
@@ -2110,55 +2159,6 @@ async function sweepTick() {
   // redraw at most every 4s while it runs
   if (!SWEEP.running || Date.now() - SWEEP.drawn > 4000) { SWEEP.drawn = Date.now(); SWEEP.redraw?.(); sky.dirty = true; }
   if (SWEEP.running) SWEEP.t = setTimeout(sweepTick, 2500);
-}
-
-// send a %pals request; it shows here until they add us back, then moves to Mutuals
-async function addPal(form) {
-  const note = form.querySelector('.palnote'), ship = normalize(form.querySelector('input').value);
-  if (!ship) { note.textContent = 'enter a ship name'; return; }
-  if (ship === me?.ship) { note.textContent = "that's you"; return; }
-  form.querySelector('button').disabled = true; note.textContent = 'adding…';
-  const r = await fetch(`${API}/pal/${ship}`, { method: 'POST', credentials: 'include' }).catch(() => null);
-  form.querySelector('button').disabled = false;
-  if (!r || !r.ok) { note.textContent = r && r.status === 403 ? 'log in first' : r && r.status === 400 ? 'not a ship name' : 'failed'; return; }
-  cache.delete('/pals'); cache.delete('/ship/' + ship);
-  pals();
-}
-
-// ship monitoring: watched ships are probed every 5 minutes, and a flip
-// (stops answering, comes back, or changes on Azimuth) is a Landscape notification
-function drawWatch(w) {
-  const el = $('wl');
-  if (!el) return;
-  w.sort((a, b) => (a.status === 'live') - (b.status === 'live') || a.ship.localeCompare(b.ship));
-  const live = w.filter((s) => s.status === 'live').length;
-  el.innerHTML = `<div class="lhead"><div class="ltitle"><h2>Watching</h2><span class="count">${w.length}${live ? ` · <b class="on">${live} live</b>` : ''}</span></div>
-      <form id="watchform" class="allyform" autocomplete="off">
-        <input id="watchq" placeholder="Watch a ship" spellcheck="false" aria-label="Ship to watch">
-        <button>Watch</button><span class="muted" id="watchnote"></span>
-      </form></div>
-    <div class="watchgrid">${w.length ? w.map((s) => `<div class="wship">${dot(s.status)}<a href="#/${esc(s.ship)}" class="nm">${esc(s.ship)}</a><span class="meta">${esc(s.status === 'live' && s.last ? shortAgo(s.last) : s.status || '')}</span><button class="unwatch" data-ship="${esc(s.ship)}" title="stop watching ${esc(s.ship)}" aria-label="stop watching ${esc(s.ship)}">✕</button></div>`).join('')
-      : '<div class="empty">Not watching any ships.</div>'}</div>
-    <div class="muted watchhelp">A notification when one goes quiet, comes back, or changes on Azimuth.
-      ${me?.hark ? '<button class="watchtest" title="send yourself a sample alert now">Test</button><span id="watchtestnote"></span>' : ''}</div>`;
-  const send = async (ship, add) => {
-    const r = await fetch(`${API}/watch/${ship}`, { method: add ? 'POST' : 'DELETE', credentials: 'include' }).catch(() => null);
-    if (!r || !r.ok) { $('watchnote').textContent = r && r.status === 403 ? 'log in first' : r && r.status === 400 ? 'not a ship name' : 'failed'; return; }
-    cache.delete('/ship/' + ship);
-    const w2 = await get('/watch').catch(() => []);
-    WATCHED = new Set(w2.map((x) => x.ship));
-    drawWatch(w2);
-    kick(); drawFeed();
-  };
-  $('watchform').onsubmit = (e) => { e.preventDefault(); const sh = normalize($('watchq').value); if (sh) send(sh, true); else $('watchnote').textContent = 'enter a ship name'; };
-  el.querySelectorAll('.unwatch').forEach((b) => (b.onclick = () => send(b.dataset.ship, false)));
-  const wt = el.querySelector('.watchtest');
-  if (wt) wt.onclick = async () => {
-    wt.disabled = true;
-    const r = await fetch(`${API}/watch-test`, { method: 'POST', credentials: 'include' }).catch(() => null);
-    $('watchtestnote').textContent = r && r.ok ? ' sent' : r && r.status === 403 ? ' log in first' : ' failed';
-    setTimeout(() => { wt.disabled = false; }, 3000);
-  };
 }
 
 // ---------------------------------------------------------------- apps

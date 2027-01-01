@@ -1,0 +1,370 @@
+// the Pals page: you in the middle and your people around you, nearer the more
+// lately their ship was heard. The list beside it has the same people as text.
+// Loaded before app.js and uses its helpers, so nothing here runs until asked to.
+'use strict';
+
+const CIRCLE = {
+  who: new Map(),   // ship -> what /api/pals or /api/watch says of it
+  q: '', tag: null, // what's being looked for
+  sel: null, hot: null, extra: null, // the open ship, the one pointed at, and an open stranger
+  spots: new Map(), // ship -> its place on the stage
+  rings: [], W: 0, H: 0, k: 1, slow: 1, raf: 0, nap: 0, brisk: 0, t: 0, poll: 0, read: 0, sum: null, built: false, seq: 0,
+};
+const DAY = 864e5;
+// the orbits, inside out
+const BANDS = [['online', 48], ['today', 36], ['this week', 30], ['longer ago', 24]];
+const bandOf = (p) => (p.status === 'live' ? 0 : !p.last ? 3 : Date.now() - p.last < DAY ? 1 : Date.now() - p.last < 7 * DAY ? 2 : 3);
+const isFriend = (p) => !!(p.target && p.leech);
+const relOf = (p) => (isFriend(p) ? 'mutual' : p.leech ? 'asks' : p.target ? 'sent' : 'watch');
+const profOf = (ship) => PROFS.get(ship)?.p || {};
+const nameOf = (ship) => profOf(ship).name || ship;
+const placeOf = (ship) => { let n = 7; for (const c of ship) n = (n * 31 + c.charCodeAt(0)) >>> 0; return n; }; // people keep their order round a ring
+
+// a face: their picture, or the sigil of the ship (or of the planet a moon belongs to)
+function faceOf(ship) {
+  const pic = profOf(ship).pic;
+  if (okUrl(pic)) return `<img src="${esc(pic)}" alt="" loading="lazy" draggable="false" referrerpolicy="no-referrer" data-of="${esc(ship)}">`;
+  return sigilFace(ship);
+}
+const sigilFace = (ship) => sigilSvg(sigilOK(ship) || ship.length > 28 ? ship : '~' + ship.slice(-13), 48, 'currentColor', 'var(--face)') || '<i class="nobody"></i>';
+const heard = (p) => (p.status === 'live' ? 'online' : p.last ? shortAgo(p.last) : p.status === 'dead' ? 'offline' : 'not heard');
+const sentText = (p) => (p.palAck === true ? 'Delivered, not added back yet' : p.palAck === false ? 'Their ship turned it down' : 'Not delivered yet');
+
+// a whole ship name we don't have: with a ~ it's meant as one, without it only if nobody matches
+const strangerIn = (q) => { const s = normalize(q); return s && /^~(?:[a-z]{3}|[a-z]{6}(?:--?[a-z]{6})*)$/.test(s) && s !== me?.ship && !CIRCLE.who.has(s) && (q[0] === '~' || ![...CIRCLE.who.values()].some(shows)) ? s : null; };
+function shows(p) {
+  if (CIRCLE.tag && !(p.tags || []).includes(CIRCLE.tag)) return false;
+  const q = CIRCLE.q; if (!q) return true;
+  const f = profOf(p.ship); return p.ship.includes(q) || [f.name, f.status, ...(p.tags || [])].some((x) => x && x.toLowerCase().includes(q));
+}
+
+// ---------------------------------------------------------------- opening it
+
+async function pals() {
+  setTab('pals'); mapMode(false); $('view').hidden = true; $('circle').hidden = false;
+  buildCircle(); circleSize(); drawCircle();
+  CIRCLE.t = 0; circleRun();
+  await readCircle();
+  circlePoll();
+  get('/peers/sum').then((s) => { CIRCLE.sum = s; drawPeerLine(); }).catch(() => {});
+}
+const circleOpen = () => !$('circle').hidden;
+
+async function readCircle() {
+  const seq = ++CIRCLE.seq;
+  const [ps, w] = await Promise.all([me?.pals ? get('/pals') : [], get('/watch').catch(() => [])]);
+  if (seq !== CIRCLE.seq) return; // something newer is on its way
+  WATCHED = new Set(w.map((x) => x.ship));
+  CIRCLE.who = new Map([...w, ...ps].filter((p) => p.ship !== me?.ship).map((p) => [p.ship, { ...p, watched: WATCHED.has(p.ship) }]));
+  CIRCLE.read = Date.now();
+  drawCircle(); readFaces();
+}
+
+// everyone's profile in one go; people online we have none for are followed
+let facesAt = 0;
+async function readFaces() {
+  if (!me?.groups || Date.now() - facesAt < 3e5 && ![...CIRCLE.who.keys(), me.ship].some((s) => !PROFS.has(s))) return;
+  facesAt = Date.now();
+  const look = async () => {
+    const r = await fetch('/~/scry/contacts/v1/directory.json', { credentials: 'include' }); if (!r.ok) throw new Error('http ' + r.status);
+    const d = await r.json() || {};
+    for (const s of [...CIRCLE.who.keys(), me.ship]) { const x = d[s]; PROFS.set(s, { at: Date.now(), p: x ? toProfile({ ...x.contact, ...x.mod }) : null }); }
+    drawCircle();
+  };
+  try {
+    await look();
+    const ask = [...CIRCLE.who.values()].filter((p) => p.status === 'live' && !PROFS.get(p.ship)?.p && !MET.has(p.ship)).map((p) => p.ship).slice(0, 60);
+    if (!ask.length) return;
+    ask.forEach((s) => MET.add(s));
+    if (!(await meet(ask)).ok) return;
+    for (const wait of [3000, 9000]) { await new Promise((ok) => setTimeout(ok, wait)); if (!circleOpen()) { facesAt = 0; return; } await look(); }
+  } catch {}
+}
+
+// a ripple when somebody answers
+function heardFrom(ship) {
+  if (reduceMotion) return;
+  CIRCLE.spots.get(ship)?.el.querySelector('.cf')?.animate([{ outline: '1px solid var(--ok)', outlineOffset: '0px' }, { outline: '1px solid transparent', outlineOffset: '20px' }], { duration: 1500, easing: 'ease-out' });
+}
+// who's here, kept current while the page is open. The agent asks the ones it hasn't heard lately
+function circlePoll() {
+  clearTimeout(CIRCLE.poll);
+  const go = async () => {
+    if (!circleOpen()) return;
+    let wait = 10000;
+    if (!document.hidden && auto.on && CIRCLE.who.size) try {
+      const r = await fetch(API + '/status', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify([...CIRCLE.who.keys()]) });
+      if (r.ok) {
+        const res = await r.json(); let moved = false;
+        for (const [s, p] of CIRCLE.who) {
+          const v = res[s]; if (!v) continue;
+          if (v[2]) wait = 3000;
+          if (v[0] === 'live' && (v[1] || 0) > (p.last || 0) + 1000) heardFrom(s);
+          if (p.status !== v[0] || p.last !== v[1]) { p.status = v[0]; p.last = v[1]; moved = true; }
+        }
+        if (moved) drawCircle();
+      }
+    } catch {}
+    if (!document.hidden && Date.now() - CIRCLE.read > 60000) await readCircle().catch(() => {}); // somebody may have added us
+    clearTimeout(CIRCLE.poll); CIRCLE.poll = setTimeout(go, wait);
+  };
+  go();
+}
+
+// ---------------------------------------------------------------- the frame of it
+
+function buildCircle() {
+  if (CIRCLE.built) return; CIRCLE.built = true;
+  const root = $('circle');
+  root.innerHTML = `<section class="stage cstage" id="cstage" aria-label="Your pals, nearer the more lately they were heard from">
+      <svg class="crings" id="crings" aria-hidden="true"></svg><div class="cpeople" id="cpeople"></div>
+      <div class="hud title"><div class="crumbs"><b>Pals</b></div><div id="csub"></div></div>
+      <div class="hud ctags" id="ctags"></div><a class="hud cpeers" id="cpeers" href="#/peers" hidden></a>
+      <div class="hud cnote" id="cnote" aria-live="polite"></div>
+    </section>
+    <div class="side"><form class="cfind" id="cfind" autocomplete="off"><input id="cq" placeholder="Find or add a pal" spellcheck="false" autocapitalize="off" aria-label="Find or add a pal"></form>
+      <div class="croster" id="croster"></div><aside class="panel ccard" id="ccard" hidden></aside></div>`;
+  const over = (e) => { const b = e.target.closest?.('[data-who]'); point(b ? b.dataset.who : null); };
+  root.addEventListener('pointerover', over); root.addEventListener('pointerleave', () => point(null));
+  root.addEventListener('click', (e) => {
+    const act = e.target.closest('[data-do]'), who = e.target.closest('[data-who]');
+    if (act) { e.preventDefault(); return circleDo(act.dataset.do, act.dataset.ship || who?.dataset.who || CIRCLE.sel, act); }
+    if (who) return openPerson(who.dataset.who);
+    if (e.target.closest('#cstage') && !e.target.closest('.hud')) openPerson(null);
+  });
+  root.addEventListener('error', (e) => { const i = e.target; if (i.dataset?.of) { const s = i.dataset.of, f = PROFS.get(s); if (f?.p) f.p = { ...f.p, pic: '' }; i.outerHTML = sigilFace(s); } }, true);
+  $('cq').oninput = () => { CIRCLE.q = $('cq').value.trim().toLowerCase(); if (CIRCLE.sel) openPerson(null); drawCircle(); };
+  $('cfind').onsubmit = (e) => {
+    e.preventDefault(); const exact = normalize(CIRCLE.q), s = CIRCLE.who.has(exact) ? exact : strangerIn(CIRCLE.q) || (CIRCLE.q && [...CIRCLE.who.values()].find(shows)?.ship);
+    if (s) openPerson(s);
+  };
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !circleOpen()) return;
+    if (CIRCLE.sel) openPerson(null); else if (CIRCLE.q || CIRCLE.tag) { $('cq').value = CIRCLE.q = ''; CIRCLE.tag = null; drawCircle(); }
+  });
+  new ResizeObserver(() => { if (circleOpen()) { circleSize(); placePeople(); } }).observe($('cstage'));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && circleOpen()) { CIRCLE.t = 0; circleRun(); } });
+}
+function circleSize() {
+  const b = $('cstage').getBoundingClientRect(); CIRCLE.W = b.width; CIRCLE.H = b.height;
+  CIRCLE.k = Math.max(.66, Math.min(1.2, Math.min(b.width / 760, b.height / 600)));
+}
+function point(ship) {
+  if (ship === CIRCLE.hot) return; CIRCLE.hot = ship;
+  for (const [s, o] of CIRCLE.spots) o.el.classList.toggle('hot', s === ship);
+  for (const e of $('croster').querySelectorAll('.cp')) e.classList.toggle('hot', e.dataset.who === ship);
+  if (reduceMotion) circleLines();
+}
+function drawCircle() {
+  if (!CIRCLE.built) return;
+  const all = [...CIRCLE.who.values()], n = (f) => all.filter(f).length, on = n((p) => p.status === 'live' && (p.target || p.leech));
+  $('csub').innerHTML = !CIRCLE.read ? 'Reading your pals' : [`<b class="on">${on} online</b>`, plural(n(isFriend), 'mutual'), n((p) => relOf(p) === 'asks') && `<b class="asks">${n((p) => relOf(p) === 'asks')} waiting for you</b>`].filter(Boolean).join(' · ');
+  const tags = new Map(); for (const p of all) for (const t of p.tags || []) tags.set(t, (tags.get(t) || 0) + 1);
+  if (CIRCLE.tag && !tags.has(CIRCLE.tag)) CIRCLE.tag = null;
+  $('ctags').innerHTML = [...tags].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t, c]) => `<button class="ctag${CIRCLE.tag === t ? ' on' : ''}" data-do="tag" data-tag="${esc(t)}" aria-pressed="${CIRCLE.tag === t}">${esc(t)}<small>${c}</small></button>`).join('');
+  placePeople(); drawRoster(); if (CIRCLE.sel) drawPerson();
+}
+function drawPeerLine() {
+  const s = CIRCLE.sum, el = $('cpeers'); if (!el || !s) return; el.hidden = false;
+  el.title = 'Every ship yours knows';
+  el.innerHTML = `<span><b class="on">${s.live.toLocaleString()}</b> of ${s.n.toLocaleString()} peers<span class="wide"> online</span></span><i class="cbar"><i style="width:${s.n ? (100 * s.live) / s.n : 0}%"></i></i><span class="go">›</span>`;
+}
+
+// ---------------------------------------------------------------- the stage
+
+// an ellipse walked at an even pace: t (0 to 1) to a point on it
+function walk(rx, ry) {
+  const N = 120, at = [0]; let px = rx, py = 0;
+  for (let i = 1; i <= N; i++) { const a = (i / N) * 2 * Math.PI, x = rx * Math.cos(a), y = ry * Math.sin(a); at.push(at[i - 1] + Math.hypot(x - px, y - py)); px = x; py = y; }
+  const len = at[N];
+  return { len, at: (t) => {
+    const d = (t - Math.floor(t)) * len; let lo = 0, hi = N; while (hi - lo > 1) { const m = (lo + hi) >> 1; at[m] <= d ? (lo = m) : (hi = m); }
+    const a = ((lo + (d - at[lo]) / (at[hi] - at[lo] || 1)) / N) * 2 * Math.PI; return [rx * Math.cos(a), ry * Math.sin(a)];
+  } };
+}
+// as many rings as it takes: each band of time gets one, or more if it's crowded
+function planRings(people) {
+  const { W, H, k } = CIRCLE, by = BANDS.map(() => []);
+  for (const p of people) by[bandOf(p)].push(p);
+  by.forEach((l) => l.sort((a, b) => placeOf(a.ship) - placeOf(b.ship)));
+  const bands = by.map((l, b) => ({ b, l, n: 1 })).filter((x) => x.l.length);
+  if (!bands.length) return [];
+  const X = Math.max(60, W / 2 - 52 * k), Y = Math.max(60, H / 2 - Math.max(50 * k, W < 500 ? 50 : 0));
+  let out = [], fit = 1;
+  for (let go = 0; go < 30; go++) {
+    const R = bands.reduce((t, x) => t + x.n, 0), lo = R === 1 ? .62 : R === 2 ? .46 : .36; let i = 0, tight = null; out = [];
+    for (const x of bands) {
+      const size = Math.max(13, BANDS[x.b][1] * k * fit), room = size + (x.b === 0 ? 30 : 12) * k * fit, rings = [];
+      for (let j = 0; j < x.n; j++, i++) { const f = R === 1 ? lo : lo + (1 - lo) * (i / (R - 1)); rings.push({ b: x.b, size, rx: X * f, ry: Y * f, path: walk(X * f, Y * f), label: j === x.n - 1 }); }
+      const total = rings.reduce((t, r) => t + r.path.len, 0);
+      if (total < x.l.length * room && (!tight || total / (x.l.length * room) < tight.v)) tight = { x, v: total / (x.l.length * room) };
+      let from = 0; rings.forEach((r, j) => { const to = j === rings.length - 1 ? x.l.length : from + Math.round((x.l.length * r.path.len) / total); r.who = x.l.slice(from, to); from = to; });
+      out.push(...rings);
+    }
+    if (!tight) break;
+    if (R < 7 && ((1 - lo) * Math.min(X, Y)) / R > 44 * k * fit) tight.x.n++; else fit *= .9; // another ring if there's room for one, or else smaller faces
+  }
+  return out;
+}
+function placePeople() {
+  const host = $('cpeople'), { W, H, k, spots } = CIRCLE; if (!W || !H) return;
+  const people = [...CIRCLE.who.values()]; if (CIRCLE.extra && !CIRCLE.who.has(CIRCLE.extra.ship)) people.push(CIRCLE.extra);
+  const old = CIRCLE.rings; CIRCLE.rings = planRings(people); CIRCLE.rings.forEach((r, i) => { r.turn = old[i]?.turn ?? i * .137; });
+  $('crings').setAttribute('viewBox', `${-W / 2} ${-H / 2} ${W} ${H}`);
+  $('crings').innerHTML = CIRCLE.rings.map((r) => `<ellipse rx="${r.rx.toFixed(1)}" ry="${r.ry.toFixed(1)}" class="b${r.b}"/>${r.label ? `<text y="${(r.ry + 3).toFixed(1)}">${BANDS[r.b][0]}</text>` : ''}`).join('') + '<g id="clines"></g>';
+  let mine = $('cme');
+  if (!mine) { mine = document.createElement('button'); mine.id = 'cme'; mine.className = 'cme'; mine.tabIndex = -1; mine.title = 'You'; mine.onclick = (e) => { e.stopPropagation(); openPerson(null); }; host.append(mine); }
+  const face = faceOf(me?.ship || '~zod'); if (mine.dataset.f !== face) { mine.dataset.f = face; mine.innerHTML = face; }
+  mine.style.setProperty('--s', 62 * k + 'px');
+  const left = new Set(spots.keys());
+  CIRCLE.rings.forEach((r) => r.who.forEach((p, i) => {
+    let o = spots.get(p.ship); left.delete(p.ship);
+    if (!o) { const el = document.createElement('button'); el.tabIndex = -1; el.dataset.who = p.ship; host.append(el); o = { el, x: 0, y: 0, a: 0 }; spots.set(p.ship, o); }
+    o.ring = r; o.t = i / r.who.length; o.p = p;
+    const rel = relOf(p), cls = `cb ${rel} ${p.status || 'none'}${r.b === 0 ? ' near' : ''}${shows(p) ? '' : ' dim'}${CIRCLE.sel === p.ship ? ' sel' : ''}${CIRCLE.hot === p.ship ? ' hot' : ''}`;
+    if (o.el.className !== cls) o.el.className = cls;
+    o.el.style.setProperty('--s', r.size.toFixed(1) + 'px');
+    const html = `<span class="cf">${faceOf(p.ship)}</span>${rel === 'asks' ? '<i class="cplus">+</i>' : p.watched ? '<i class="cstar">★</i>' : ''}<span class="cn">${esc(nameOf(p.ship))}</span>`;
+    if (o.html !== html) { o.html = html; o.el.innerHTML = html; o.el.setAttribute('aria-label', `${nameOf(p.ship)}, ${heard(p)}`); }
+  }));
+  for (const s of left) { spots.get(s).el.remove(); spots.delete(s); }
+  CIRCLE.brisk = performance.now() + 1600; if (CIRCLE.nap) circleRun();
+  if (reduceMotion) stepPeople(1, 0);
+}
+function stepPeople(ease, dt) {
+  const { W, H } = CIRCLE;
+  for (const r of CIRCLE.rings) r.turn += (dt * CIRCLE.slow) / (420 + 150 * r.b); // a lap takes seven minutes, more further out
+  for (const o of CIRCLE.spots.values()) {
+    const [x, y] = o.ring.path.at(o.t + o.ring.turn); o.x += (x - o.x) * ease; o.y += (y - o.y) * ease;
+    o.el.style.transform = `translate3d(${(W / 2 + o.x).toFixed(2)}px, ${(H / 2 + o.y).toFixed(2)}px, 0)`;
+  }
+  circleLines();
+}
+// who's asking is tied to you by a thread, and so is whoever you point at or open
+function circleLines() {
+  const g = $('clines'); if (!g) return; let n = 0, i = 0;
+  for (const [s, o] of CIRCLE.spots) {
+    const on = s === CIRCLE.hot || s === CIRCLE.sel, ask = n < 12 && relOf(o.p) === 'asks' && shows(o.p); if (!on && !ask) continue; if (ask) n++;
+    const d = Math.hypot(o.x, o.y) || 1, a = (36 * CIRCLE.k) / d, b = 1 - (o.ring.size / 2 + 3) / d; if (b <= a) continue;
+    let l = g.children[i++]; if (!l) { l = document.createElementNS('http://www.w3.org/2000/svg', 'line'); g.append(l); }
+    const c = (on ? 'on' : '') + (ask ? ' ask' : ''); if (l.getAttribute('class') !== c) l.setAttribute('class', c);
+    l.setAttribute('x1', (o.x * b).toFixed(1)); l.setAttribute('y1', (o.y * b).toFixed(1)); l.setAttribute('x2', (o.x * a).toFixed(1)); l.setAttribute('y2', (o.y * a).toFixed(1));
+  }
+  while (g.children.length > i) g.lastChild.remove();
+}
+// every frame while people find their places; then a drift of a few pixels a second, which needs few
+function circleRun() { clearTimeout(CIRCLE.nap); cancelAnimationFrame(CIRCLE.raf); CIRCLE.raf = requestAnimationFrame(circleFrame); }
+function circleFrame(t) {
+  if (!circleOpen() || document.hidden || reduceMotion) return;
+  if (t < CIRCLE.brisk) CIRCLE.raf = requestAnimationFrame(circleFrame); else CIRCLE.nap = setTimeout(circleRun, 80 + CIRCLE.spots.size * .7);
+  const dt = CIRCLE.t ? Math.min(.1, (t - CIRCLE.t) / 1000) : .016; CIRCLE.t = t;
+  CIRCLE.slow += ((CIRCLE.hot ? 0 : 1) - CIRCLE.slow) * Math.min(1, dt * 6); // they hold still to be clicked
+  stepPeople(1 - Math.exp(-dt * 4.5), dt);
+}
+
+// ---------------------------------------------------------------- the list
+
+function drawRoster() {
+  const el = $('croster'), all = [...CIRCLE.who.values()].filter(shows), nm = (a, b) => nameOf(a.ship).replace(/^~/, '').localeCompare(nameOf(b.ship).replace(/^~/, '')), late = (a, b) => (b.last || 0) - (a.last || 0) || nm(a, b);
+  const row = (p) => {
+    const f = profOf(p.ship), rel = relOf(p), sub = rel === 'sent' ? sentText(p) : f.status || (f.name ? p.ship : '');
+    return `<div class="cp ${p.status || 'none'} ${rel}${CIRCLE.hot === p.ship ? ' hot' : ''}" data-who="${esc(p.ship)}"><button class="cpm"><span class="cf">${faceOf(p.ship)}</span><span class="cpt"><b>${esc(nameOf(p.ship))}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span></button>
+      ${rel === 'asks' ? '<button class="primary cadd" data-do="add">Add back</button>' : `<span class="cwhen">${p.status === 'live' ? '' : esc(heard(p))}</span>${me?.groups && rel !== 'watch' ? `<button class="ib cmsg" data-do="message" title="Message" aria-label="Message ${esc(nameOf(p.ship))}"><svg viewBox="0 0 24 24"><path d="M4 5.5h16v11H10l-4.5 3.5v-3.5H4z"/></svg></button>` : ''}${rel === 'watch' ? `<button class="ib" data-do="unwatch" title="Stop watching" aria-label="Stop watching ${esc(p.ship)}">✕</button>` : ''}`}</div>`;
+  };
+  const part = (title, list, more = '') => (list.length ? `<section><h3>${title}<small>${list.length}</small>${more}</h3>${list.map(row).join('')}</section>` : '');
+  const is = (r) => all.filter((p) => relOf(p) === r), friends = is('mutual'), s = CIRCLE.q && strangerIn(CIRCLE.q), stranger = !!s;
+  const html = (stranger ? `<section><div class="cp new" data-who="${esc(s)}"><button class="cpm"><span class="cf">${sigilFace(s)}</span><span class="cpt"><b>${esc(s)}</b></span></button>${me?.pals ? `<button class="primary cadd" data-do="add">Add pal</button>` : ''}<button class="cadd" data-do="watch" title="Get a notification when it goes quiet, comes back, or changes on Azimuth">Watch</button></div></section>` : '')
+    + part('Added you', is('asks').sort(late)) + part('Online', friends.filter((p) => p.status === 'live').sort(nm)) + part('Away', friends.filter((p) => p.status !== 'live').sort(late))
+    + part('You added', is('sent').sort(late)) + part('Watching', is('watch').sort(nm), me?.hark ? '<button data-do="test" title="Send yourself a sample alert">Test alert</button>' : '');
+  const none = !CIRCLE.read ? '' : !me?.pals ? `<div class="empty">%pals isn't running. Install it with <code>|install ~paldev %pals</code></div>` : CIRCLE.q || CIRCLE.tag ? '<div class="empty">Nobody by that name. Enter a whole ship name to add it.</div>' : '<div class="empty">No pals yet. Enter a ship name above to add one.</div>';
+  const out = (me && !me.pals && CIRCLE.read && html ? none : '') + (html || none);
+  if (CIRCLE.list === out) return; CIRCLE.list = out;
+  const top = el.scrollTop; el.innerHTML = out; el.scrollTop = top;
+}
+
+// ---------------------------------------------------------------- one person
+
+async function openPerson(ship) {
+  CIRCLE.sel = ship; CIRCLE.extra = null; CIRCLE.card = null;
+  $('ccard').hidden = !ship; $('croster').hidden = !!ship;
+  if (!ship) { placePeople(); return; }
+  if (!CIRCLE.who.has(ship)) {
+    $('ccard').innerHTML = `<button class="cback" data-do="back">‹ Everyone</button><div class="empty">Looking up ${esc(ship)}</div>`;
+    try { const d = await cget('/ship/' + ship); if (CIRCLE.sel !== ship) return; CIRCLE.extra = d; } catch { if (CIRCLE.sel === ship) $('ccard').innerHTML = `<button class="cback" data-do="back">‹ Everyone</button><div class="empty">There's no ship called ${esc(ship)}</div>`; return; }
+  }
+  placePeople(); drawPerson(); $('ccard').scrollTop = 0;
+  const p = whoIs(ship);
+  if (!PROFS.get(ship)?.p) { // the same look-up as the map's panel, which follows panelFor
+    panelFor = ship; await loadProfile(p); if (CIRCLE.sel === ship) { drawPerson(); placePeople(); }
+  }
+}
+const whoIs = (ship) => CIRCLE.who.get(ship) || (CIRCLE.extra?.ship === ship ? CIRCLE.extra : null);
+function drawPerson() {
+  const ship = CIRCLE.sel, p = whoIs(ship), el = $('ccard'); if (!p) return;
+  const f = profOf(ship), rel = relOf(p), typing = document.activeElement?.id === 'ctagin' ? $('ctagin').value : null;
+  const says = { mutual: 'Mutual pals', asks: 'Added you', sent: sentText(p), watch: '' }[rel];
+  const html = `<button class="cback" data-do="back">‹ Everyone</button>
+    <div class="cwho ${p.status || 'none'}"><span class="cf">${faceOf(ship)}</span><h2>${esc(f.name || ship)}</h2>${f.name && f.name !== ship ? `<button class="cship" data-do="copy" title="Copy">${esc(ship)}</button>` : ''}
+      <div class="sub">${dot(p.status)}<span>${esc([p.kind, p.status === 'live' ? 'online' : p.last ? 'heard ' + ago(p.last) : statusText(p.status), says].filter(Boolean).join(' · '))}</span></div>${f.status ? `<div class="cstat">${esc(f.status)}</div>` : ''}</div>
+    ${f.bio ? `<p class="prbio all">${linked(f.bio)}</p>` : ''}
+    <div class="actrow">${me?.pals && !p.target ? `<button class="primary${me?.groups ? '' : ' wide'}" data-do="add">${p.leech ? 'Add back' : 'Add pal'}</button>` : ''}${me?.groups ? `<button class="${p.target || !me?.pals ? 'primary wide' : ''}" data-do="message">Message</button>` : ''}
+      <button class="${p.watched ? 'won' : ''}" data-do="${p.watched ? 'unwatch' : 'watch'}" title="Get a notification when it goes quiet, comes back, or changes on Azimuth">${p.watched ? '★ Watching' : '☆ Watch'}</button><button data-do="map">On the map</button></div>
+    ${p.target && me?.pals ? `<div class="cedit">${(p.tags || []).map((t) => `<span class="ctag">${esc(t)}<button data-do="untag" data-tag="${esc(t)}" aria-label="Remove the tag ${esc(t)}">✕</button></span>`).join('')}<form id="ctagf"><input id="ctagin" list="ctagl" placeholder="+ tag" maxlength="40" spellcheck="false" autocapitalize="off" aria-label="Add a tag"></form><datalist id="ctagl">${[...new Set([...CIRCLE.who.values()].flatMap((x) => x.tags || []))].filter((t) => !(p.tags || []).includes(t)).map((t) => `<option value="${esc(t)}">`).join('')}</datalist></div>
+      <button class="cdrop" data-do="remove">Remove pal</button>` : ''}`;
+  if (CIRCLE.card === html) return; CIRCLE.card = html; el.innerHTML = html;
+  const t = $('ctagf'); if (!t) return;
+  t.onsubmit = (e) => { e.preventDefault(); circleDo('tagit', ship, $('ctagin')); };
+  if (typing != null) { $('ctagin').value = typing; $('ctagin').focus(); }
+}
+
+// ---------------------------------------------------------------- doing things
+
+let noteT = 0;
+function circleNote(text, undo) {
+  const el = $('cnote'); clearTimeout(noteT); el.innerHTML = `<div class="toast">${esc(text)}${undo ? '<button>Undo</button>' : ''}</div>`;
+  if (undo) el.querySelector('button').onclick = () => { el.innerHTML = ''; undo(); };
+  noteT = setTimeout(() => { el.innerHTML = ''; }, undo ? 8000 : 3500);
+}
+const cleanTag = (t) => t.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9\-_.~]/g, '').replace(/^~?\.+$/, '');
+async function circleCall(path, method) {
+  const r = await fetch(API + path, { method, credentials: 'include' }).catch(() => null);
+  if (!r || !r.ok) { circleNote(r?.status === 403 ? 'Log in first' : r?.status === 400 ? "That isn't a ship name" : "That didn't work"); return false; }
+  return true;
+}
+async function circleDo(what, ship, el) {
+  const p = whoIs(ship), name = ship && nameOf(ship);
+  // show it at once, then read what the ship says
+  const settle = async () => { CIRCLE.seq++; cache.delete('/pals'); cache.delete('/ship/' + ship); CIRCLE.list = null; drawCircle(); await new Promise((ok) => setTimeout(ok, 900)); await readCircle().catch(() => {}); };
+  const keep = async (more) => { const q = p || await cget('/ship/' + ship).catch(() => ({ ship })); const n = { tags: [], ...q, ...more }; CIRCLE.who.set(ship, n); if (CIRCLE.extra?.ship === ship) CIRCLE.extra = null; const m = T?.byName.get(ship); if (m && 'target' in more) { m.target = more.target; prep(m); sky.dirty = true; } return n; };
+  if (what === 'back') return openPerson(null);
+  if (what === 'tag') { CIRCLE.tag = CIRCLE.tag === el.dataset.tag ? null : el.dataset.tag; if (CIRCLE.sel) openPerson(null); return drawCircle(); }
+  if (what === 'message') return message(ship);
+  if (what === 'map') { wantInfo = true; return goTo('#/' + ship); }
+  if (what === 'copy') return circleNote(await copyText(ship) ? ship + ' copied' : "Couldn't copy it");
+  if (what === 'test') return void (await circleCall('/watch-test', 'POST') && circleNote('Sent: look in your notifications'));
+  if (what === 'add') {
+    if (el) el.disabled = true;
+    if (!await circleCall('/pal/' + ship, 'POST')) { if (el) el.disabled = false; return; }
+    const n = await keep({ target: true, palAck: null }); circleNote(isFriend(n) ? `You and ${name} are mutual pals` : `Asked ${name} to be pals`);
+    if (!CIRCLE.sel && CIRCLE.q) { $('cq').value = CIRCLE.q = ''; } return settle();
+  }
+  if (what === 'remove') {
+    const tags = p.tags || []; if (!await circleCall('/pal/' + ship, 'DELETE')) return;
+    await keep({ target: false, tags: [] }); if (!p.leech && !p.watched) { CIRCLE.who.delete(ship); openPerson(null); }
+    circleNote(`Removed ${name}`, async () => { if (!await circleCall('/pal/' + ship, 'POST')) return; for (const t of tags) { await new Promise((ok) => setTimeout(ok, 300)); await circleCall(`/pal/${ship}/${encodeURIComponent(t)}`, 'POST'); } CIRCLE.who.set(ship, { ...p, target: true, tags }); settle(); });
+    return settle();
+  }
+  if (what === 'watch' || what === 'unwatch') {
+    const on = what === 'watch'; if (!await circleCall('/watch/' + ship, on ? 'POST' : 'DELETE')) return;
+    WATCHED = WATCHED || new Set(); on ? WATCHED.add(ship) : WATCHED.delete(ship); const n = await keep({ watched: on });
+    if (!on && !n.target && !n.leech) { CIRCLE.who.delete(ship); if (CIRCLE.sel === ship) openPerson(null); }
+    if (on && !CIRCLE.sel && CIRCLE.q) { $('cq').value = CIRCLE.q = ''; }
+    circleNote(on ? `Watching ${name}` : `Stopped watching ${name}`); return settle();
+  }
+  if (what === 'tagit' || what === 'untag') {
+    const on = what === 'tagit', t = on ? cleanTag(el.value) : el.dataset.tag; if (!t) return; if (on) el.value = '';
+    if (on && (p.tags || []).includes(t)) return;
+    if (!await circleCall(`/pal/${ship}/${encodeURIComponent(t)}`, on ? 'POST' : 'DELETE')) return;
+    await keep({ tags: on ? [...(p.tags || []), t].sort() : p.tags.filter((x) => x !== t) }); return settle();
+  }
+}

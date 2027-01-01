@@ -10,7 +10,7 @@ async function learn() {
   const get = async (p) => { const r = await fetch(API + p, { credentials: 'include' }); return r.ok && !r.redirected ? await r.json() || [] : []; };
   try {
     const now = new Map(), put = (l) => { for (const s of l) { now.set(s.ship, s); known.set(s.ship, s); } return l.length; };
-    put(await get('/pals')); for (let n = 0; n < 200 && put(await get('/peers/' + n)); n++); known = now;
+    put(await get('/pals')); for (let n = 0; n < 8; n++) put((await get('/peers/lean/' + n)).filter((r) => !now.has(r[0])).map(([ship, status, last, , , sponsor]) => ({ ship, status, last, sponsor }))); for (const w of await get('/watch')) put([{ ...now.get(w.ship), ...w }]); known = now;
   } catch { at = Date.now() - 8.4e5; } // again in a minute
 }
 learn();
