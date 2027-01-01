@@ -84,7 +84,7 @@ The **Pals** tab puts you in the middle and your people around you: the nearer s
 - **Click somebody** for their profile, to message them, watch them, see them on the map, or remove them (with an undo).
 - **Tags** are your `%pals` lists. Add and remove them on a person, and pick one at the bottom to see only those people.
 - **Find or add a pal:** one box that finds people by nickname, ship, status or tag, and offers to add or watch any other ship you name.
-- **☆ Watch** a ship, pal or not, for a Landscape notification when it stops answering, comes back, or changes on Azimuth. **Test alert** shows you what one looks like.
+- **☆ Watch** a ship, pal or not, for a Landscape notification when it stops answering, comes back, or changes on Azimuth. **★ Watching**, beside the tags, lists them all, and **Test alert** shows you what one looks like.
 
 **Peers**, at the bottom right, opens every ship your ship has talked to, packed into a grid. Each galaxy is a band with a bar for how much of it is live. Its stars are tiles with one pip per peer under them; open a tile to spread its planets out. Sort by most live, most peers, last answered or name; filter to live ships or pals; or flip to one flat list. Pals are outlined: ★ mutual, ☆ you added them, ⇠ they added you.
 

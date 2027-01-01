@@ -1024,6 +1024,7 @@ function drawProfile(ship) {
   const bioP = p.bio ? `<p class="prbio">${linked(p.bio)}</p>` : '', words = (p.name ? `<b>${esc(p.name)}</b>` : '') + (p.status ? `<span>${esc(p.status)}</span>` : '');
   const pic = okUrl(p.pic) ? `<img src="${esc(p.pic)}" alt="" referrerpolicy="no-referrer">` : '';
   el.innerHTML = (pic || words ? `<div class="prhead">${pic}<div>${words || bioP}</div></div>` : '') + (words || !pic ? bioP : '');
+  fadeIn(el);
   const im = el.querySelector('img'); if (im) im.onerror = () => im.remove();
   const bio = el.querySelector('.prbio');
   if (bio && bio.scrollHeight > bio.clientHeight + 2) { bio.classList.add('more'); bio.title = 'Show all of it'; bio.onclick = (e) => { if (!e.target.closest('a') && !String(getSelection())) bio.classList.toggle('all'); }; }
